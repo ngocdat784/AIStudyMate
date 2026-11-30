@@ -35,13 +35,197 @@ class HardwareStandardsTests(unittest.TestCase):
                 "REDFISH",
                 "IPMI",
                 "UEFI_PI",
+                "PCI",
+                "PCIE",
+                "PCIE_CEM",
+                "PCIE_M2",
+                "USB",
+                "THUNDERBOLT",
+                "SATA",
+                "SAS",
+                "NVME",
+                "NVME_MI",
+                "SD",
+                "SDIO",
             },
         )
         self.assertTrue(
             all(item["source"]["url"].startswith("https://") for item in pack["standards"])
         )
+        pci_source = next(
+            item for item in pack["license_review"]["sources"]
+            if item["source_id"] == "pcisig_specifications"
+        )
+        self.assertEqual(
+            pci_source["ai_training"],
+            "prohibited_without_written_permission",
+        )
 
-    def test_detects_smbios_cim_and_redfish_from_file_headers(self):
+    def test_detects_bus_standards_from_protocol_specific_headers(self):
+        examples = {
+            "PCI": {"PCI Vendor ID": ["0x8086"], "PCI Device ID": ["0x1234"]},
+            "PCIE": {
+                "PCIe Generation": ["Gen 4"],
+                "PCIe Link Speed": ["16 GT/s"],
+                "PCIe Lane Width": [16],
+            },
+            "PCIE_CEM": {
+                "PCIe CEM Revision": ["5.0"],
+                "PCIe Card Length (mm)": [312],
+                "PCIe Edge Connector": ["x16"],
+            },
+            "PCIE_M2": {
+                "M.2 Key": ["M"],
+                "M.2 Form Factor": ["2280"],
+                "M.2 Protocol": ["NVMe"],
+            },
+            "USB": {
+                "USB Version": ["USB 2.0", "USB 3.2", "USB4"],
+                "USB Vendor ID": ["0x1234"],
+                "USB Product ID": ["0x5678"],
+                "USB Device Class": ["08"],
+                "USB Speed": ["5 Gbps"],
+            },
+            "THUNDERBOLT": {
+                "Thunderbolt Generation": ["4"],
+                "Thunderbolt Controller": ["controller-1"],
+                "Thunderbolt Port": ["1"],
+                "Thunderbolt Bandwidth": ["40 Gbps"],
+            },
+            "SATA": {
+                "SATA Revision": ["3.0"],
+                "SATA Port": ["0"],
+                "SATA Link Speed": ["6 Gb/s"],
+                "SATA Device Model": ["Drive A"],
+            },
+            "SAS": {
+                "SAS Address": ["5000c50012345678"],
+                "SAS Port": ["0"],
+                "SAS PHY": ["1"],
+                "SAS Link Rate": ["12 Gb/s"],
+                "SAS Expander": ["expander-1"],
+            },
+            "NVME": {
+                "NVMe Controller ID": ["1"],
+                "NVMe Namespace ID": ["1"],
+                "NVMe NQN": ["nqn.example"],
+                "NVMe Firmware Revision": ["1.0"],
+                "NVMe Version": ["2.0"],
+                "NVMe Model": ["Drive A"],
+                "NVMe Serial Number": ["serial-1"],
+                "NVMe SMART Log": ["log-1"],
+            },
+            "NVME_MI": {
+                "NVMe-MI Endpoint": ["endpoint-1"],
+                "NVMe-MI Version": ["1.2"],
+                "NVMe-MI Transport": ["MCTP"],
+                "NVMe-MI MCTP Endpoint ID": ["1"],
+            },
+            "SD": {
+                "SD Card Type": ["SDXC"],
+                "SD Bus Width": [4],
+                "SD Speed Class": ["U3"],
+                "SD CID": ["cid"],
+                "SD CSD": ["csd"],
+            },
+            "SDIO": {
+                "SDIO Function Number": [1],
+                "SDIO Function Count": [2],
+                "SDIO Bus Width": [4],
+                "SDIO Interface": ["SDIO"],
+            },
+        }
+
+        for expected_id, columns in examples.items():
+            with self.subTest(standard=expected_id):
+                row_count = max(len(values) for values in columns.values())
+                dataframe = pd.DataFrame({
+                    column: (values * row_count)[:row_count]
+                    for column, values in columns.items()
+                })
+                result = detect_hardware_standards(
+                    dataframe,
+                    structural_only=True,
+                )
+                self.assertEqual(result["detected_ids"], [expected_id])
+                profile = profile_hardware_dataframe(dataframe)
+                self.assertEqual(profile["unknown_fields"], [])
+
+        usb_result = detect_hardware_standards(
+            pd.DataFrame({"USB Version": ["USB 2.0", "USB 3.2", "USB4"]}),
+            structural_only=True,
+        )
+        usb_evidence = usb_result["detected_standards"][0]["evidence"][0]
+        self.assertEqual(
+            set(usb_evidence["matched_values"]),
+            {"USB 2.0", "USB 3.2", "USB4"},
+        )
+
+    def test_generic_identifiers_and_link_fields_do_not_claim_protocol(self):
+        result = detect_hardware_standards(
+            pd.DataFrame(
+                {
+                    "Vendor ID": ["0x8086"],
+                    "Product ID": ["0x1234"],
+                    "Link Speed": ["16 GT/s"],
+                    "Capacity": [1000],
+                }
+            )
+        )
+        self.assertEqual(result["detected_ids"], [])
+
+    def test_generic_electrical_aliases_do_not_claim_ipmi(self):
+        result = detect_hardware_standards(
+            text=["Voltage", "Temperature sensor", "Fan speed"]
+        )
+        self.assertNotIn("IPMI", result["detected_ids"])
+
+    def test_structural_detection_reports_evidence_for_contextual_bus_fields(self):
+        dataframe = pd.DataFrame(
+            {
+                "PCI_Address": ["0000:01:00.0"],
+                "Vendor_ID": ["0x8086"],
+                "Device_ID": ["0x1234"],
+                "Current_Generation": ["Gen 4"],
+                "Max_Lane_Width": [16],
+                "Negotiated_Lane_Width": [8],
+                "Protocol_Version": ["NVMe 2.0"],
+                "Namespace_Count_Reported": [2],
+            }
+        )
+
+        result = detect_hardware_standards(
+            dataframe,
+            text="PCIe_NVMe",
+            structural_only=True,
+        )
+        detected = {
+            item["id"]: item for item in result["detected_standards"]
+        }
+        self.assertTrue({"PCI", "PCIE", "NVME"} <= detected.keys())
+        self.assertTrue(
+            all(item["evidence"] for item in detected.values())
+        )
+
+    def test_sensor_matching_uses_specific_measurement_meaning(self):
+        dataframe = pd.DataFrame(
+            {
+                "Current_Generation": ["Gen 4"],
+                "Power_Voltage": [12.0],
+                "Power_Current": [2.5],
+            }
+        )
+
+        profile = profile_hardware_dataframe(dataframe)
+        sensors = {
+            item["source_column"]: item["sensor_id"]
+            for item in profile["recognized_sensors"]
+        }
+        self.assertNotIn("Current_Generation", sensors)
+        self.assertEqual(sensors["Power_Voltage"], "voltage")
+        self.assertEqual(sensors["Power_Current"], "current")
+
+    def test_ambiguous_monitoring_headers_do_not_claim_redfish_or_ipmi(self):
         dataframe = pd.DataFrame(
             {
                 "System Manufacturer": ["Dell"],
@@ -59,8 +243,8 @@ class HardwareStandardsTests(unittest.TestCase):
 
         self.assertIn("SMBIOS", ids)
         self.assertIn("CIM", ids)
-        self.assertIn("REDFISH", ids)
-        self.assertIn("IPMI", ids)
+        self.assertNotIn("REDFISH", ids)
+        self.assertNotIn("IPMI", ids)
 
     def test_ai_context_contains_hardware_standards_metadata(self):
         standards = detect_hardware_standards(
@@ -163,6 +347,26 @@ class HardwareStandardsTests(unittest.TestCase):
         self.assertIn(
             {"source_column": "Chassis Fan Speed", "sensor_id": "fan_speed", "unit": "rpm"},
             profile["recognized_sensors"],
+        )
+
+    def test_connectivity_fields_are_not_classified_as_manufacturing_analyses(self):
+        classification = classify_analysis_dataset(
+            pd.DataFrame(
+                {
+                    "PCI_Address": ["0000:01:00.0"],
+                    "Current_Generation": ["Gen 4"],
+                    "Machine_Status": ["online"],
+                }
+            )
+        )
+
+        self.assertEqual(classification["analysis_type"], "hardware_connectivity")
+        self.assertEqual(classification["domain"], "hardware")
+        self.assertEqual(classification["domains"], ["hardware"])
+        self.assertFalse(classification["analyses"]["machine"]["ready"])
+        self.assertIn(
+            "not_applicable_reason",
+            classification["analyses"]["machine"],
         )
 
     def test_unit_alias_normalization(self):

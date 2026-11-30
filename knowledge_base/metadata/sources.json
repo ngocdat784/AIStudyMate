@@ -1,11 +1,18 @@
 {
-  "version": "1.0.0",
+  "version": "1.2.0",
   "sources": [
     {"id": "dmtf_smbios", "name": "DMTF SMBIOS", "url": "https://www.dmtf.org/standards/smbios", "topics": ["SMBIOS"], "status": "catalogued_not_downloaded", "retrieved_at": null, "version": null},
     {"id": "dmtf_cim", "name": "DMTF CIM", "url": "https://www.dmtf.org/standards/cim", "topics": ["CIM"], "status": "catalogued_not_downloaded", "retrieved_at": null, "version": null},
     {"id": "uefi_specifications", "name": "UEFI Specifications", "url": "https://uefi.org/specifications", "topics": ["UEFI", "ACPI", "UEFI PI"], "status": "catalogued_not_downloaded", "retrieved_at": null, "version": null},
     {"id": "dmtf_redfish", "name": "DMTF Redfish", "url": "https://www.dmtf.org/standards/redfish", "topics": ["Redfish"], "status": "catalogued_not_downloaded", "retrieved_at": null, "version": null},
     {"id": "intel_ipmi", "name": "Intel IPMI", "url": "https://www.intel.com/content/www/us/en/servers/ipmi/ipmi-home.html", "topics": ["IPMI"], "status": "catalogued_not_downloaded", "retrieved_at": null, "version": null},
-    {"id": "opentelemetry_hardware_conventions", "name": "OpenTelemetry Semantic Conventions", "url": "https://github.com/open-telemetry/semantic-conventions", "topics": ["hardware metrics", "telemetry"], "status": "catalogued_not_downloaded", "retrieved_at": null, "version": null}
+    {"id": "opentelemetry_hardware_conventions", "name": "OpenTelemetry Semantic Conventions", "url": "https://github.com/open-telemetry/semantic-conventions", "topics": ["hardware metrics", "telemetry"], "status": "catalogued_not_downloaded", "retrieved_at": null, "version": null},
+    {"id": "pcisig_specifications", "name": "PCI-SIG Specifications", "url": "https://pcisig.com/specifications", "topics": ["PCI", "PCIe", "PCIe CEM", "PCIe M.2"], "status": "catalogued_not_downloaded", "retrieved_at": null, "version": null},
+    {"id": "usb_if_documents", "name": "USB-IF Documents", "url": "https://www.usb.org/documents", "topics": ["USB 2.0", "USB 3.x", "USB4"], "status": "catalogued_not_downloaded", "retrieved_at": null, "version": null},
+    {"id": "sata_io", "name": "SATA-IO", "url": "https://sata-io.org/", "topics": ["SATA"], "status": "catalogued_not_downloaded", "retrieved_at": null, "version": null},
+    {"id": "nvm_express", "name": "NVM Express Specifications", "url": "https://nvmexpress.org/specifications/", "topics": ["NVMe", "NVMe-MI"], "status": "catalogued_not_downloaded", "retrieved_at": null, "version": null},
+    {"id": "snia_storage", "name": "SNIA Technology Communities", "url": "https://www.snia.org/technology-communities", "topics": ["SAS", "storage"], "status": "catalogued_not_downloaded", "retrieved_at": null, "version": null},
+    {"id": "sd_association", "name": "SD Association", "url": "https://www.sdcard.org/developers/", "topics": ["SD", "SDIO"], "status": "catalogued_not_downloaded", "retrieved_at": null, "version": null},
+    {"id": "intel_thunderbolt", "name": "Thunderbolt Technology", "url": "https://www.thunderbolttechnology.net/", "topics": ["Thunderbolt"], "status": "catalogued_not_downloaded", "retrieved_at": null, "version": null}
   ]
 }

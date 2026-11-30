@@ -1,5 +1,5 @@
 {
-  "version": "1.0.0",
+  "version": "1.2.0",
   "subcategories": [
     {"id": "bios", "parent": "system_firmware"},
     {"id": "boot_configuration", "parent": "system_firmware"},
@@ -9,6 +9,15 @@
     {"id": "memory_module", "parent": "memory"},
     {"id": "storage_device", "parent": "storage"},
     {"id": "bus_device", "parent": "bus_connectivity"},
+    {"id": "pci_device", "parent": "bus_connectivity"},
+    {"id": "pcie_link", "parent": "bus_connectivity"},
+    {"id": "expansion_card", "parent": "bus_connectivity"},
+    {"id": "m2_module", "parent": "bus_connectivity"},
+    {"id": "usb_device", "parent": "bus_connectivity"},
+    {"id": "thunderbolt_device", "parent": "bus_connectivity"},
+    {"id": "storage_interface", "parent": "bus_connectivity"},
+    {"id": "nvme_management", "parent": "bus_connectivity"},
+    {"id": "sdio_device", "parent": "bus_connectivity"},
     {"id": "temperature_sensor", "parent": "power_thermal"},
     {"id": "power_sensor", "parent": "power_thermal"},
     {"id": "server_management_controller", "parent": "monitoring"}

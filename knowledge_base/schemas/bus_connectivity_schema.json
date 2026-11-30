@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aistudymate.local/knowledge_base/schemas/bus_connectivity_schema.json",
+  "title": "Hardware bus and connectivity record",
+  "description": "Original, permissive schema for preserving and profiling bus-interface data. It does not encode conformance requirements from external specifications.",
+  "type": "object",
+  "properties": {
+    "schema_version": {"type": "string"},
+    "source": {
+      "type": "object",
+      "properties": {
+        "filename": {"type": "string"},
+        "sheet": {"type": "string"},
+        "row": {"type": "integer"},
+        "raw_columns": {"type": "object"}
+      },
+      "additionalProperties": true
+    },
+    "interface": {
+      "type": "object",
+      "properties": {
+        "standard_family": {"type": ["string", "null"]},
+        "protocol": {"type": ["string", "null"]},
+        "generation_or_version": {"type": ["string", "null"]},
+        "link_speed_raw": {"type": ["string", "number", "null"]},
+        "link_width": {"type": ["integer", "null"]},
+        "port": {"type": ["string", "null"]}
+      },
+      "additionalProperties": true
+    },
+    "card_dimensions_mm": {
+      "type": "object",
+      "properties": {
+        "length": {"type": ["number", "null"]},
+        "height": {"type": ["number", "null"]},
+        "width": {"type": ["number", "null"]}
+      },
+      "additionalProperties": true
+    },
+    "device_identifiers": {
+      "type": "object",
+      "properties": {
+        "vendor_id": {"type": ["string", "null"]},
+        "device_id": {"type": ["string", "null"]},
+        "class_code": {"type": ["string", "null"]},
+        "address": {"type": ["string", "null"]}
+      },
+      "additionalProperties": true
+    },
+    "storage_interface": {
+      "type": "object",
+      "properties": {
+        "controller_id": {"type": ["string", "null"]},
+        "namespace_id": {"type": ["string", "null"]},
+        "qualified_name": {"type": ["string", "null"]},
+        "management_transport": {"type": ["string", "null"]}
+      },
+      "additionalProperties": true
+    },
+    "unknown_attributes": {
+      "type": "object",
+      "additionalProperties": true
+    }
+  },
+  "additionalProperties": true
+}

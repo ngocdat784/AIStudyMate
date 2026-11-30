@@ -1,5 +1,5 @@
 {
-  "version": "1.0.0",
+  "version": "1.2.0",
   "categories": [
     {
       "id": "physical_inventory",
@@ -44,7 +44,7 @@
     {
       "id": "bus_connectivity",
       "label": "Bus and connectivity",
-      "keywords": ["pci", "pcie", "usb", "bus", "network", "ethernet", "mac address"]
+      "keywords": ["pci", "pcie", "pci express", "usb", "usb4", "thunderbolt", "sata", "sas", "nvme", "nvme-mi", "sdio", "sd card", "m.2", "bus", "link speed", "lane width", "network", "ethernet", "mac address"]
     },
     {
       "id": "power_thermal",

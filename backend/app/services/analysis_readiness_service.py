@@ -6,6 +6,7 @@ import pandas as pd
 
 from app.services.manufacturing_data_foundation import _resolve_mapping
 from app.services.hardware_knowledge_base import profile_hardware_dataframe
+from app.services.hardware_standards import detect_hardware_standards
 
 
 _FIELD_GROUPS: dict[str, set[str]] = {
@@ -128,6 +129,22 @@ def classify_analysis_dataset(
         combined_mapping.setdefault(source, target)
     fields = sorted(set(combined_mapping.values()))
     field_set = set(fields)
+    bus_standards = detect_hardware_standards(
+        dataframe,
+        structural_only=True,
+    )
+    detected_bus_ids = set(bus_standards["detected_ids"]) & {
+        "PCI", "PCIE", "PCIE_CEM", "PCIE_M2", "USB", "THUNDERBOLT",
+        "SATA", "SAS", "NVME", "NVME_MI", "SD", "SDIO",
+    }
+    manufacturing_fields = set().union(
+        _ANALYSIS_REQUIREMENTS["production"][1],
+        _ANALYSIS_REQUIREMENTS["quality"][1],
+        _ANALYSIS_REQUIREMENTS["material"][1],
+    )
+    connectivity_only = bool(detected_bus_ids) and not bool(
+        field_set & manufacturing_fields
+    )
     domains = [
         domain
         for domain, domain_fields in _FIELD_GROUPS.items()
@@ -135,6 +152,8 @@ def classify_analysis_dataset(
     ]
     if hardware_profile["hardware_categories"]:
         domains.append("hardware")
+    if connectivity_only:
+        domains = ["hardware"]
 
     analyses: dict[str, dict[str, Any]] = {}
     for analysis, (label, required_fields) in _ANALYSIS_REQUIREMENTS.items():
@@ -189,15 +208,38 @@ def classify_analysis_dataset(
         "required_all": ["Date"],
         "required_any_of": sorted(_PREDICTIVE_METRICS),
     }
+    if connectivity_only:
+        for analysis in (
+            "production",
+            "quality",
+            "machine",
+            "material",
+            "intelligence",
+            "root_cause",
+            "system_integration",
+            "predictive",
+        ):
+            analyses[analysis]["ready"] = False
+            analyses[analysis]["matched_fields"] = []
+            analyses[analysis]["not_applicable_reason"] = (
+                "The dataset is classified as hardware connectivity data."
+            )
 
     return {
-        "domain": domains[0] if len(domains) == 1 else (
-            "mixed" if domains else "unrecognized"
+        "analysis_type": (
+            "hardware_connectivity" if connectivity_only else None
+        ),
+        "domain": (
+            "hardware"
+            if connectivity_only
+            else domains[0] if len(domains) == 1
+            else "mixed" if domains else "unrecognized"
         ),
         "domains": sorted(set(domains)),
         "recognized_fields": fields,
         "analyses": analyses,
         "hardware_profile": hardware_profile,
+        "hardware_standards": bus_standards,
     }
 
 

@@ -18,6 +18,12 @@ from app.services.hardware_knowledge_base import (
     profile_hardware_dataframe,
 )
 from app.services.hardware_standards import detect_hardware_standards
+from app.services.hardware_connectivity_analysis import (
+    analyze_connectivity_links,
+    analyze_connectivity_time_series,
+    analyze_cross_sheet_relationships,
+)
+from app.services.hardware_domain_validation import validate_bus_connectivity_data
 
 
 MAX_WORKBOOK_ROWS = 100_000
@@ -27,6 +33,10 @@ MAX_ARCHIVE_ENTRIES = 1_000
 MAX_ARCHIVE_UNCOMPRESSED_SIZE = 50 * 1024 * 1024
 
 _TEST_METADATA_HEADERS = {"test_id", "test_objective", "expected_result"}
+_BUS_CONNECTIVITY_STANDARD_IDS = {
+    "PCI", "PCIE", "PCIE_CEM", "PCIE_M2", "USB", "THUNDERBOLT",
+    "SATA", "SAS", "NVME", "NVME_MI", "SD", "SDIO",
+}
 _CONTEXTUAL_ATTRIBUTE_MAPPINGS = {
     "smbios_dmi": {
         "product_name": "attributes.hardware.product_name",
@@ -64,6 +74,72 @@ _CONTEXTUAL_ATTRIBUTE_MAPPINGS = {
         "example_artifact": "attributes.firmware.phase_artifact",
         "stage": "attributes.firmware.phase_stage",
         "classification": "attributes.firmware.phase_classification",
+    },
+    "nvme_mi": {
+        "property_name": "attributes.nvme.mi.property_name",
+        "property_value": "attributes.nvme.mi.property_value",
+        "protocol_version": "attributes.nvme.mi.version",
+    },
+    "nvme_inventory": {
+        "protocol_version": "attributes.nvme.version",
+        "controller_id": "attributes.nvme.controller_id",
+        "namespace_id": "attributes.nvme.namespace_id",
+        "namespace_count_reported": "attributes.nvme.namespace_count_reported",
+        "nqn": "attributes.nvme.nqn",
+        "firmware_revision": "attributes.nvme.firmware_revision",
+        "serial_number": "attributes.nvme.serial_number",
+    },
+    "pci_inventory": {
+        "pci_address": "attributes.pci.bdf",
+        "vendor_id": "attributes.pci_vendor_id",
+        "device_id": "attributes.pci_device_id",
+        "class_code": "attributes.pci.class_code",
+    },
+    "pcie_link": {
+        "link_speed": "attributes.pcie.link_speed",
+        "negotiated_link_speed": "attributes.pcie.link_speed",
+    },
+    "pcie_cem": {
+        "card_length_mm": "attributes.pcie.cem.card_length_mm",
+        "card_height_mm": "attributes.pcie.cem.card_height_mm",
+        "card_width_mm": "attributes.pcie.cem.card_width_mm",
+        "connector_type": "attributes.pcie.cem.edge_connector",
+    },
+    "pcie_m2": {
+        "key": "attributes.pcie.m2.key",
+        "form_factor": "attributes.pcie.m2.form_factor",
+        "socket": "attributes.pcie.m2.socket",
+        "protocol": "attributes.pcie.m2.protocol",
+        "protocol_version": "attributes.pcie.m2.protocol_version",
+    },
+    "usb": {
+        "protocol_version": "attributes.usb.version",
+        "version": "attributes.usb.version",
+        "vendor_id": "attributes.usb.vendor_id",
+        "device_id": "attributes.usb.product_id",
+        "product_id": "attributes.usb.product_id",
+        "port": "attributes.usb.port",
+        "speed": "attributes.usb.speed",
+    },
+    "thunderbolt": {
+        "generation": "attributes.thunderbolt.generation",
+        "version": "attributes.thunderbolt.generation",
+        "controller": "attributes.thunderbolt.controller",
+        "port": "attributes.thunderbolt.port",
+        "link_speed": "attributes.thunderbolt.link_speed",
+    },
+    "sata": {
+        "revision": "attributes.sata.revision",
+        "port": "attributes.sata.port",
+        "link_speed": "attributes.sata.link_speed",
+        "device_model": "attributes.storage_model",
+    },
+    "sas": {
+        "address": "attributes.sas.address",
+        "port": "attributes.sas.port",
+        "phy": "attributes.sas.phy",
+        "link_rate": "attributes.sas.link_rate",
+        "expander": "attributes.sas.expander",
     },
 }
 
@@ -137,6 +213,9 @@ def _known_header_names() -> set[str]:
         "upper_critical",
         "event_status",
         "phase",
+        "protocol_version",
+        "property_name",
+        "property_value",
     })
     return known
 
@@ -152,7 +231,7 @@ def _detect_header_row(raw: pd.DataFrame) -> int | None:
             for value in values
             if value is not None and not pd.isna(value) and str(value).strip()
         ]
-        if len(headers) < 3:
+        if len(headers) < 2:
             continue
         known_count = len(set(headers) & known_headers)
         following_data_rows = sum(
@@ -210,6 +289,8 @@ def _sheet_role(
         return "firmware"
     if detected_ids & {"ACPI", "CIM"}:
         return "hardware_interface"
+    if detected_ids & _BUS_CONNECTIVITY_STANDARD_IDS:
+        return "hardware_bus"
     if detected_ids & {"SMBIOS", "DMI"}:
         return "hardware_inventory"
     return "unclassified"
@@ -342,6 +423,50 @@ def _profile_sheet(
     contextual_targets = dict(
         _CONTEXTUAL_ATTRIBUTE_MAPPINGS.get(_normalize(sheet.name), {})
     )
+    normalized_name = _normalize(sheet.name)
+    context_name = normalized_name.replace("_", " ")
+    if "nvme_mi" in normalized_name or (
+        "nvme" in normalized_name and "management" in normalized_name
+    ):
+        contextual_targets.update(_CONTEXTUAL_ATTRIBUTE_MAPPINGS["nvme_mi"])
+    elif "nvme" in normalized_name:
+        contextual_targets.update(
+            _CONTEXTUAL_ATTRIBUTE_MAPPINGS["nvme_inventory"]
+        )
+    if "pcie cem" in context_name or "add in card" in context_name:
+        contextual_targets.update(_CONTEXTUAL_ATTRIBUTE_MAPPINGS["pcie_cem"])
+    elif re.search(r"\bm\s*2\b|\bm2\b", context_name):
+        contextual_targets.update(_CONTEXTUAL_ATTRIBUTE_MAPPINGS["pcie_m2"])
+    elif "pcie" in context_name or "pci express" in context_name:
+        contextual_targets.update(_CONTEXTUAL_ATTRIBUTE_MAPPINGS["pcie_link"])
+    elif re.search(r"\bpci\b", context_name):
+        contextual_targets.update(_CONTEXTUAL_ATTRIBUTE_MAPPINGS["pci_inventory"])
+    if any(
+        _normalize(column) in {"pci_address", "pci_bdf", "bus_device_function"}
+        for column in sheet.dataframe.columns
+    ):
+        contextual_targets.update(_CONTEXTUAL_ATTRIBUTE_MAPPINGS["pci_inventory"])
+    for protocol in ("usb", "thunderbolt", "sata", "sas"):
+        if protocol in context_name:
+            contextual_targets.update(
+                _CONTEXTUAL_ATTRIBUTE_MAPPINGS[protocol]
+            )
+    if "sdio" in context_name:
+        contextual_targets.update({
+            "card_type": "attributes.sd.card_type",
+            "bus_width": "attributes.sdio.bus_width",
+            "function_count": "attributes.sdio.function_count",
+            "function_number": "attributes.sdio.function_number",
+            "interface": "attributes.sdio.interface",
+        })
+    elif "sd card" in context_name or "secure digital" in context_name:
+        contextual_targets.update({
+            "card_type": "attributes.sd.card_type",
+            "bus_width": "attributes.sd.bus_width",
+            "speed_class": "attributes.sd.speed_class",
+            "cid": "attributes.sd.cid",
+            "csd": "attributes.sd.csd",
+        })
     normalized_columns = {_normalize(column) for column in sheet.dataframe.columns}
     if "resource_type" in normalized_columns:
         if "resource_uri" in normalized_columns:
@@ -386,13 +511,12 @@ def _classify_hardware_domains(
         dataframe = sheet.dataframe
         if dataframe is None or sheet.role in {"documentation", "test_metadata"}:
             continue
-        standard_ids = set(
-            detect_hardware_standards(
-                dataframe,
-                text=sheet.name,
-                structural_only=True,
-            )["detected_ids"]
+        standard_result = detect_hardware_standards(
+            dataframe,
+            text=sheet.name,
+            structural_only=True,
         )
+        standard_ids = set(standard_result["detected_ids"])
         columns = {_normalize(column) for column in dataframe.columns}
         values = {
             _normalize(value)
@@ -441,6 +565,23 @@ def _classify_hardware_domains(
                     "sensor_number", "status_health", "event_status",
                 }),
             })
+        if standard_ids & {"NVME_MI"}:
+            categories.setdefault("hardware_management_interface", []).append({
+                "source_sheet": sheet.name,
+                "matched_fields": sorted(columns & {
+                    "property_name", "property_value", "protocol_version",
+                    "nvme_mi_endpoint", "nvme_mi_transport",
+                }),
+            })
+        if standard_ids & {"NVME", "SATA", "SAS", "SD"}:
+            categories.setdefault("storage_infrastructure", []).append({
+                "source_sheet": sheet.name,
+                "matched_fields": sorted(columns & {
+                    "nvme_controller_id", "nvme_namespace_id",
+                    "namespace_count_reported", "sata_revision",
+                    "sas_address", "sd_card_type",
+                }),
+            })
         if "temperature" in values or "power" in values or "fan" in values:
             categories.setdefault("power_thermal_monitoring", []).append({
                 "source_sheet": sheet.name,
@@ -449,13 +590,29 @@ def _classify_hardware_domains(
                     "reading_units", "unit",
                 }),
             })
-        if "bus_connectivity" in profile["hardware_categories"]:
-            categories.setdefault("bus_connectivity", []).append({
-                "source_sheet": sheet.name,
-                "matched_fields": sorted(columns & {
+        bus_standard_evidence = [
+            evidence
+            for standard in standard_result["detected_standards"]
+            if standard["id"] in _BUS_CONNECTIVITY_STANDARD_IDS
+            for evidence in standard.get("evidence", [])
+        ]
+        if (
+            "bus_connectivity" in profile["hardware_categories"]
+            or bus_standard_evidence
+        ):
+            matched_bus_fields = {
+                field
+                for evidence in bus_standard_evidence
+                for field in evidence.get("matched_fields", [])
+            }
+            if not matched_bus_fields:
+                matched_bus_fields = columns & {
                     "vendor_id", "product_id", "device_id", "hardware_id",
                     "device_label",
-                }),
+                }
+            categories.setdefault("bus_connectivity", []).append({
+                "source_sheet": sheet.name,
+                "matched_fields": sorted(matched_bus_fields),
             })
             if "device_label" in columns:
                 categories.setdefault("physical_inventory", []).append({
@@ -1034,16 +1191,30 @@ def _standards_detection_report(
         "SMBIOS": {
             "detected": "SMBIOS" in standard_map,
             "structures": known_structure_types,
+            "evidence": standard_map.get("SMBIOS", {}).get("evidence", []),
         },
-        "DMI": {"detected": "DMI" in standard_map},
-        "UEFI": {"detected": "UEFI" in standard_map},
-        "ACPI": {"detected": "ACPI" in standard_map},
-        "CIM": {"detected": "CIM" in standard_map},
-        "Redfish": {"detected": "REDFISH" in standard_map},
-        "IPMI": {"detected": "IPMI" in standard_map},
+        "DMI": {"detected": "DMI" in standard_map, "evidence": standard_map.get("DMI", {}).get("evidence", [])},
+        "UEFI": {"detected": "UEFI" in standard_map, "evidence": standard_map.get("UEFI", {}).get("evidence", [])},
+        "ACPI": {"detected": "ACPI" in standard_map, "evidence": standard_map.get("ACPI", {}).get("evidence", [])},
+        "CIM": {"detected": "CIM" in standard_map, "evidence": standard_map.get("CIM", {}).get("evidence", [])},
+        "Redfish": {"detected": "REDFISH" in standard_map, "evidence": standard_map.get("REDFISH", {}).get("evidence", [])},
+        "IPMI": {"detected": "IPMI" in standard_map, "evidence": standard_map.get("IPMI", {}).get("evidence", [])},
+        "PCI": {"detected": "PCI" in standard_map, "evidence": standard_map.get("PCI", {}).get("evidence", [])},
+        "PCIe": {"detected": "PCIE" in standard_map, "evidence": standard_map.get("PCIE", {}).get("evidence", [])},
+        "PCIe_CEM": {"detected": "PCIE_CEM" in standard_map, "evidence": standard_map.get("PCIE_CEM", {}).get("evidence", [])},
+        "PCIe_M.2": {"detected": "PCIE_M2" in standard_map, "evidence": standard_map.get("PCIE_M2", {}).get("evidence", [])},
+        "USB": {"detected": "USB" in standard_map, "evidence": standard_map.get("USB", {}).get("evidence", [])},
+        "Thunderbolt": {"detected": "THUNDERBOLT" in standard_map, "evidence": standard_map.get("THUNDERBOLT", {}).get("evidence", [])},
+        "SATA": {"detected": "SATA" in standard_map, "evidence": standard_map.get("SATA", {}).get("evidence", [])},
+        "SAS": {"detected": "SAS" in standard_map, "evidence": standard_map.get("SAS", {}).get("evidence", [])},
+        "NVMe": {"detected": "NVME" in standard_map, "evidence": standard_map.get("NVME", {}).get("evidence", [])},
+        "NVMe-MI": {"detected": "NVME_MI" in standard_map, "evidence": standard_map.get("NVME_MI", {}).get("evidence", [])},
+        "SD": {"detected": "SD" in standard_map, "evidence": standard_map.get("SD", {}).get("evidence", [])},
+        "SDIO": {"detected": "SDIO" in standard_map, "evidence": standard_map.get("SDIO", {}).get("evidence", [])},
         "PI": {
             "detected": "UEFI_PI" in standard_map,
             "phases": phases,
+            "evidence": standard_map.get("UEFI_PI", {}).get("evidence", []),
         },
     }
     return report
@@ -1109,12 +1280,249 @@ def _classification_report(
         }
         for item in categories.get("hardware_monitoring", [])
     ]
+    bus_connectivity = [
+        {
+            "source_sheet": item["source_sheet"],
+            "matched_fields": item["matched_fields"],
+        }
+        for item in categories.get("bus_connectivity", [])
+    ]
     return {
         "physical_hardware": physical,
         "firmware": firmware,
+        "bus_connectivity": bus_connectivity,
         "hardware_interfaces": interfaces,
         "monitoring_protocols": monitoring_protocols,
         "monitoring_sensors": sensor_readings,
+    }
+
+
+def _connectivity_test_report(
+    sheets: list[ParsedHardwareSheet],
+    profiles: list[dict[str, Any]],
+    ingestion: dict[str, Any],
+    detected_ids: set[str],
+    standard_map: dict[str, dict[str, Any]],
+    domain_validation: dict[str, Any],
+    links: dict[str, Any],
+    relationships: dict[str, Any],
+    time_series: dict[str, Any],
+) -> dict[str, Any] | None:
+    expected_sheet = next(
+        (
+            sheet for sheet in sheets
+            if sheet.role == "test_metadata"
+            and sheet.dataframe is not None
+            and "test_id" in {_normalize(column) for column in sheet.dataframe.columns}
+        ),
+        None,
+    )
+    if expected_sheet is None or expected_sheet.dataframe is None:
+        return None
+
+    all_mappings = {
+        target
+        for profile in profiles
+        for target in profile["column_mapping"].values()
+    }
+    unknown_fields = [
+        field
+        for profile in profiles
+        for field in profile["unknown_fields"]
+    ]
+    recognized_sensors = [
+        sensor
+        for profile in profiles
+        for sensor in profile["recognized_sensors"]
+    ]
+    units = [
+        unit
+        for profile in profiles
+        for unit in profile["unit_mappings"]
+    ]
+    links_consistent = links["inconsistent_count"] == 0
+    license_metadata = load_knowledge_json("metadata/licenses.json")
+    pci_license = next(
+        (
+            item
+            for item in license_metadata.get("sources", [])
+            if item.get("source_id") == "pcisig_specifications"
+        ),
+        {},
+    )
+    metadata_versions = load_knowledge_json("metadata/versions.json")
+    standards_with_evidence = all(
+        bool(item.get("evidence"))
+        for item in standard_map.values()
+    )
+    pcie_validation_checks = [
+        check
+        for check in domain_validation["checks"]
+        if check["field"] in {
+            "pcie.generation",
+            "pcie.max_lane_width",
+            "pcie.negotiated_lane_width",
+            "pcie.max_vs_negotiated_lane_width",
+        }
+    ]
+    m2_protocol_checks = [
+        check
+        for check in domain_validation["checks"]
+        if check["field"] == "pcie.m2.protocol_version_consistency"
+    ]
+
+    checks: dict[str, tuple[bool, str]] = {
+        "T01": (
+            ingestion["workbook_read"] and ingestion["total_sheets"] > 0,
+            f"Workbook read; {ingestion['total_sheets']} worksheets enumerated.",
+        ),
+        "T02": (
+            ingestion["source_preserved"]
+            and bool(ingestion["source_file_sha256"])
+            and all(item["name"] for item in ingestion["sheets"]),
+            "Source hash, worksheet names, headers, and source rows are recorded.",
+        ),
+        "T03": (
+            {"PCI", "PCIE"} <= detected_ids and standards_with_evidence,
+            "PCI/PCIe detections include structural or explicit worksheet evidence.",
+        ),
+        "T04": (
+            "attributes.pcie.generation" in all_mappings
+            and (
+                "attributes.pcie.link_speed" in all_mappings
+                or "attributes.pcie.negotiated_lane_width" in all_mappings
+            )
+            and bool(pcie_validation_checks)
+            and all(check["status"] == "passed" for check in pcie_validation_checks),
+            "PCIe generation/link fields are mapped and pass available domain checks.",
+        ),
+        "T05": (
+            {"PCIE_CEM", "PCIE_M2"} <= detected_ids,
+            "PCIe CEM and M.2 signatures are present.",
+        ),
+        "T06": (
+            "PCIE_M2" in detected_ids
+            and "attributes.pcie.m2.protocol" in all_mappings
+            and all(check["status"] == "passed" for check in m2_protocol_checks),
+            "M.2 protocol is contextually mapped and any declared protocol/version pair is consistent.",
+        ),
+        "T07": ("USB" in detected_ids, "USB signature is present."),
+        "T08": (
+            "THUNDERBOLT" in detected_ids,
+            "Thunderbolt signature is present.",
+        ),
+        "T09": (
+            {"SATA", "SAS"} <= detected_ids,
+            "SATA and SAS signatures are present.",
+        ),
+        "T10": ("NVME" in detected_ids, "NVMe controller/storage signature is present."),
+        "T11": (
+            "NVME_MI" in detected_ids
+            and "attributes.nvme.mi.property_name" in all_mappings
+            and "attributes.nvme.mi.property_value" in all_mappings,
+            "NVMe-MI property fields use the NVMe-MI namespace.",
+        ),
+        "T12": (
+            {"SD", "SDIO"} <= detected_ids,
+            "SD and SDIO are independently detected.",
+        ),
+        "T13": (
+            relationships["linked_row_pair_count"] > 0,
+            f"{relationships['linked_row_pair_count']} evidence-backed cross-sheet row pair(s) linked.",
+        ),
+        "T14": (
+            bool(units)
+            and all(unit.get("normalized_unit") for unit in units),
+            f"{len(units)} source unit mapping(s) were normalized without altering raw values.",
+        ),
+        "T15": (
+            all(profile.get("raw_values_preserved") for profile in profiles)
+            and bool(unknown_fields),
+            f"{len(unknown_fields)} unknown field(s) remain listed with source headers.",
+        ),
+        "T16": (
+            links_consistent
+            and (
+                "attributes.pcie.generation" not in all_mappings
+                or not any(
+                    sensor.get("sensor_id") == "current"
+                    and "generation" in sensor.get("source_column", "").casefold()
+                    for sensor in recognized_sensors
+                )
+            ),
+            "Generation and negotiated/max lane-width fields retain separate semantics.",
+        ),
+        "T17": (
+            time_series["status"] == "available",
+            f"{time_series['series_count']} time series contain "
+            f"{time_series['point_count']} timestamped point(s).",
+        ),
+        "T18": (
+            pci_license.get("ai_training")
+            == "prohibited_without_written_permission"
+            and metadata_versions.get("documents_embedded") is False,
+            "PCI-SIG commercial-AI permission restriction is recorded; no specification text is embedded.",
+        ),
+    }
+    dataframe = expected_sheet.dataframe
+    test_id_column = _matching_column(dataframe, "test_id")
+    objective_column = _matching_column(dataframe, "test_objective")
+    expected_column = _matching_column(dataframe, "expected_result")
+    severity_column = _matching_column(dataframe, "severity")
+    rows_by_id: dict[str, Any] = {}
+    for _, row in dataframe.iterrows():
+        test_id = (
+            str(row[test_id_column]).strip().upper()
+            if test_id_column else ""
+        )
+        if test_id in checks:
+            rows_by_id.setdefault(test_id, row)
+
+    results = []
+    for index in range(1, 19):
+        test_id = f"T{index:02}"
+        row = rows_by_id.get(test_id)
+        passed, evidence = checks[test_id]
+        if row is None:
+            passed = False
+            evidence = "Expected_Detection row is missing; this criterion was not declared."
+        results.append({
+            "test_id": test_id,
+            "objective": (
+                str(row[objective_column])
+                if row is not None
+                and objective_column
+                and pd.notna(row[objective_column])
+                else "Expected_Detection criterion is missing"
+            ),
+            "expected_result": (
+                str(row[expected_column])
+                if row is not None
+                and expected_column
+                and pd.notna(row[expected_column])
+                else ""
+            ),
+            "severity": (
+                str(row[severity_column])
+                if row is not None
+                and severity_column
+                and pd.notna(row[severity_column])
+                else None
+            ),
+            "status": "PASS" if passed else "FAIL",
+            "evidence": evidence,
+        })
+    return {
+        "profile": "hardware_connectivity_T01_T18",
+        "status": (
+            "PASS"
+            if all(item["status"] == "PASS" for item in results)
+            else "FAIL"
+        ),
+        "passed_count": sum(item["status"] == "PASS" for item in results),
+        "failed_count": sum(item["status"] == "FAIL" for item in results),
+        "total_count": len(results),
+        "results": results,
     }
 
 
@@ -1437,7 +1845,7 @@ def analyze_hardware_workbook(
     detected_ids = set(standard_map)
     hardware_signals = {
         "SMBIOS", "DMI", "UEFI", "ACPI", "CIM", "REDFISH", "IPMI", "UEFI_PI"
-    }
+    } | _BUS_CONNECTIVITY_STANDARD_IDS
     if not detected_ids.intersection(hardware_signals):
         return None
 
@@ -1445,6 +1853,23 @@ def analyze_hardware_workbook(
     smbios_structures = _smbios_structures(sheets)
     sensor_readings = _sensor_readings(sheets)
     profile, sheet_profiles = _aggregate_profile(sheets, sensor_readings)
+    sheet_profile_map = {
+        item["source_sheet"]: item for item in sheet_profiles
+    }
+    connectivity_sheets = [
+        (sheet.name, sheet.dataframe, sheet_profile_map[sheet.name]["column_mapping"])
+        for sheet in data_sheets
+        if sheet.dataframe is not None and sheet.name in sheet_profile_map
+    ]
+    connectivity_links = analyze_connectivity_links(connectivity_sheets)
+    cross_sheet_relationships = analyze_cross_sheet_relationships(
+        connectivity_sheets
+    )
+    connectivity_time_series = analyze_connectivity_time_series(
+        connectivity_sheets,
+        sensor_readings,
+    )
+    domain_validation = validate_bus_connectivity_data(connectivity_sheets)
     unknown_by_sheet = {
         item["source_sheet"]: [
             field["source_column"] for field in item["unknown_fields"]
@@ -1505,7 +1930,36 @@ def analyze_hardware_workbook(
         if sheet.dataframe is not None
         for column in map(str, sheet.dataframe.columns)
     ))
-    domain_names = sorted(categories)
+    bus_standard_ids = detected_ids & _BUS_CONNECTIVITY_STANDARD_IDS
+    storage_standard_ids = bus_standard_ids & {
+        "PCIE_M2", "SATA", "SAS", "NVME", "SD",
+    }
+    has_non_bus_hardware = bool(
+        detected_ids
+        & {"SMBIOS", "DMI", "UEFI", "ACPI", "CIM", "REDFISH", "IPMI", "UEFI_PI"}
+    )
+    if bus_standard_ids:
+        analysis_type = (
+            "hardware_connectivity"
+            if not has_non_bus_hardware
+            else "hardware_mixed"
+        )
+        analysis_domains = {"bus_connectivity"}
+        if storage_standard_ids:
+            analysis_domains.add("storage")
+        if detected_ids & {"NVME_MI", "ACPI", "CIM"}:
+            analysis_domains.add("hardware_interface")
+        if has_non_bus_hardware:
+            analysis_domains.add("system_hardware_firmware")
+        classification_domain = (
+            "hardware" if not has_non_bus_hardware else "mixed"
+        )
+        domain_names = sorted(analysis_domains)
+    else:
+        analysis_type = "system_hardware_firmware"
+        classification_domain = "system_hardware_firmware"
+        domain_names = sorted(categories)
+        analysis_domains = set(domain_names)
     ingestion = {
         "workbook_read": True,
         "total_sheets": len(sheets),
@@ -1543,24 +1997,49 @@ def analyze_hardware_workbook(
         ],
     }
     hardware_workbook_analysis = {
-        "analysis_type": "system_hardware_firmware",
+        "analysis_type": analysis_type,
         "categories": categories,
         "sheet_standards": sheet_standards,
         "smbios_structures": smbios_structures,
         "sensor_readings": sensor_readings,
+        "connectivity_analysis": connectivity_links,
+        "cross_sheet_relationships": cross_sheet_relationships,
+        "connectivity_time_series": connectivity_time_series,
+        "hardware_domain_validation": domain_validation,
         "sheet_profiles": sheet_profiles,
         "raw_values_preserved": True,
     }
     quality = _assess_data_quality(sheets)
+    quality["row_validity_score"] = quality["quality_score"]
+    quality["quality_score_scope"] = (
+        "hardware_domain_validation"
+        if domain_validation["quality_score"] is not None
+        else "known_typed_field_row_validity"
+    )
+    if domain_validation["quality_score"] is not None:
+        quality["quality_score"] = domain_validation["quality_score"]
+        quality["scoring_basis"] = domain_validation["scoring_basis"]
+        if domain_validation["status"] == "warning":
+            quality["quality_status"] = "warning"
+            quality["warnings"].append(
+                "Hardware-domain validation found invalid bus/connectivity values."
+            )
+    elif bus_standard_ids:
+        quality["quality_score"] = None
+        quality["quality_status"] = "not_assessed"
+        quality["warnings"].append(
+            "Bus standards were detected, but no domain-specific values could be validated."
+        )
+    quality["hardware_domain_validation"] = domain_validation
     unknown_fields = sorted({
         field
         for fields in unknown_by_sheet.values()
         for field in fields
     })
     classification = {
-        "analysis_type": "system_hardware_firmware",
-        "domain": "system_hardware_firmware",
-        "domains": domain_names,
+        "analysis_type": analysis_type,
+        "domain": classification_domain,
+        "domains": sorted(analysis_domains),
         "recognized_fields": all_columns,
         "analyses": {
             key: {
@@ -1580,19 +2059,41 @@ def analyze_hardware_workbook(
         smbios_structures,
         sensor_readings,
     )
-    phase_one_test_report = _phase_one_test_report(
-        sheets,
-        sheet_profiles,
-        smbios_structures,
-        sensor_readings,
-        classification_report,
-        ingestion,
-    )
-    if phase_one_test_report is not None:
-        hardware_workbook_analysis["phase1_test_report"] = phase_one_test_report
+    if bus_standard_ids:
+        connectivity_test_report = _connectivity_test_report(
+            sheets,
+            sheet_profiles,
+            ingestion,
+            detected_ids,
+            standard_map,
+            domain_validation,
+            connectivity_links,
+            cross_sheet_relationships,
+            connectivity_time_series,
+        )
+        if connectivity_test_report is not None:
+            hardware_workbook_analysis["test_report"] = connectivity_test_report
+            hardware_workbook_analysis[
+                "connectivity_test_report"
+            ] = connectivity_test_report
+    else:
+        phase_one_test_report = _phase_one_test_report(
+            sheets,
+            sheet_profiles,
+            smbios_structures,
+            sensor_readings,
+            classification_report,
+            ingestion,
+        )
+        if phase_one_test_report is not None:
+            hardware_workbook_analysis["phase1_test_report"] = phase_one_test_report
     return {
-        "analysis_type": "system_hardware_firmware",
-        "title": "Phân tích phần cứng hệ thống và firmware",
+        "analysis_type": analysis_type,
+        "title": (
+            "Phân tích bus và kết nối phần cứng"
+            if analysis_type == "hardware_connectivity"
+            else "Phân tích phần cứng hệ thống và firmware"
+        ),
         "summary": (
             f"Đã đọc {len(sheets)} worksheet, trong đó {sheets_with_data} có dữ liệu; "
             f"nhận diện các lĩnh vực: {', '.join(domain_names) or 'phần cứng hệ thống'}."
@@ -1652,6 +2153,10 @@ def analyze_hardware_workbook(
         "dataset_classification": classification,
         "hardware_standards": standards_result,
         "hardware_profile": profile,
+        "connectivity_analysis": connectivity_links,
+        "cross_sheet_relationships": cross_sheet_relationships,
+        "connectivity_time_series": connectivity_time_series,
+        "hardware_domain_validation": domain_validation,
         "ingestion": ingestion,
         "hardware_workbook_analysis": hardware_workbook_analysis,
         "standards_detection": _standards_detection_report(

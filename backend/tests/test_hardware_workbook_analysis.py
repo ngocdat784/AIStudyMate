@@ -2,7 +2,9 @@ import io
 import unittest
 
 from openpyxl import Workbook, load_workbook
+import pandas as pd
 
+from app.services.hardware_connectivity_analysis import analyze_connectivity_time_series
 from app.services.hardware_workbook_analysis import analyze_hardware_workbook
 
 
@@ -78,6 +80,103 @@ def _phase_one_workbook() -> bytes:
         for row in rows:
             worksheet.append(row)
 
+    output = io.BytesIO()
+    workbook.save(output)
+    return output.getvalue()
+
+
+def _connectivity_workbook(
+    *,
+    invalid_values: bool = False,
+    mismatched_m2_version: bool = False,
+) -> bytes:
+    workbook = Workbook()
+    workbook.remove(workbook.active)
+    sheet_rows = {
+        "PCIe_Link": [
+            [
+                "PCI_Address", "Vendor_ID", "Device_ID", "Device_Name",
+                "Current_Generation", "Max_Lane_Width",
+                "Negotiated_Lane_Width", "Link_Speed", "Link Speed Unit",
+            ],
+            [
+                "not-a-bdf" if invalid_values else "0000:01:00.0",
+                "0xGGGG" if invalid_values else "0x8086",
+                "0x1234", "NIC-1", "Gen 4", 8,
+                16 if invalid_values else 8, "16 GT/s", "gt/s",
+            ],
+        ],
+        "PCIe_CEM": [
+            ["Card_Length_mm", "Connector_Type"],
+            [312, "x16"],
+        ],
+        "M.2": [
+            [
+                "Device_Name", "Key", "Form_Factor", "Protocol",
+                "M.2 protocol version",
+            ],
+            [
+                "SSD-1", "M", "2280", "NVMe",
+                "SATA 3.0" if mismatched_m2_version else "NVMe 2.0",
+            ],
+        ],
+        "USB_Devices": [
+            ["Protocol_Version", "Vendor_ID", "Device_ID", "Port", "Speed"],
+            ["USB 3.2", "0x1234", "0x5678", "1", "5 Gbps"],
+        ],
+        "Thunderbolt": [
+            ["Generation", "Controller", "Port", "Link_Speed"],
+            ["4", "controller-1", "1", "40 Gbps"],
+        ],
+        "SATA": [
+            ["Revision", "Port", "Link_Speed", "Device_Model"],
+            ["3.0", "0", "6 Gb/s", "SATA drive"],
+        ],
+        "SAS": [
+            ["Address", "Port", "PHY", "Link_Rate"],
+            ["5000c50012345678", "0", "1", "12 Gb/s"],
+        ],
+        "NVMe": [
+            [
+                "Device_Name", "Controller_ID", "Namespace_ID",
+                "Namespace_Count_Reported", "Protocol_Version",
+                "Serial_Number", "Collected_At", "Unknown_Field_Name",
+            ],
+            [
+                "SSD-1", "1", "1",
+                "two" if invalid_values else 2, "2.0",
+                "nvme-serial-1", "2026-11-29T08:00:00+07:00", "raw",
+            ],
+            [
+                "SSD-1", "1", "1",
+                "two" if invalid_values else 2, "2.0",
+                "nvme-serial-1", "2026-11-29T08:01:00+07:00", "raw",
+            ],
+        ],
+        "NVMe_MI_Management": [
+            ["Property_Name", "Property_Value", "Protocol_Version"],
+            ["health", "ok", "1.2"],
+        ],
+        "SD_Card": [
+            ["Card_Type", "Bus_Width", "Speed_Class", "CID", "CSD"],
+            ["SDXC", 4, "U3", "cid", "csd"],
+        ],
+        "SDIO": [
+            ["Function_Count", "Function_Number", "Bus_Width", "Interface"],
+            [2, 1, 4, "SDIO"],
+        ],
+        "Expected_Detection": [
+            ["Test_ID", "Test_Objective", "Expected_Result", "Severity"],
+            *[
+                [f"T{index:02}", f"Connectivity test {index}", "Verify", "high"]
+                for index in range(1, 19)
+            ],
+        ],
+    }
+    for name, rows in sheet_rows.items():
+        worksheet = workbook.create_sheet(name)
+        for row in rows:
+            worksheet.append(row)
     output = io.BytesIO()
     workbook.save(output)
     return output.getvalue()
@@ -211,6 +310,140 @@ class HardwareWorkbookAnalysisTests(unittest.TestCase):
             {"0", "1", "2", "3", "4", "17"},
         )
 
+    def test_connectivity_workbook_has_domain_classification_and_evidence(self):
+        result = analyze_hardware_workbook(
+            "HardwareAI_Phase2_Connectivity_Test.xlsx",
+            _connectivity_workbook(),
+        )
+
+        assert result is not None
+        self.assertEqual(result["analysis_type"], "hardware_connectivity")
+        self.assertEqual(
+            result["dataset_classification"]["domain"],
+            "hardware",
+        )
+        self.assertEqual(
+            set(result["dataset_classification"]["domains"]),
+            {"bus_connectivity", "storage", "hardware_interface"},
+        )
+        self.assertEqual(result["kpis"], [])
+        self.assertEqual(
+            set(result["hardware_standards"]["detected_ids"]),
+            {
+                "PCI", "PCIE", "PCIE_CEM", "PCIE_M2", "USB",
+                "THUNDERBOLT", "SATA", "SAS", "NVME", "NVME_MI",
+                "SD", "SDIO",
+            },
+        )
+        self.assertTrue(all(
+            standard["evidence"]
+            for standard in result["hardware_standards"]["detected_standards"]
+        ))
+        self.assertTrue(all(
+            item["evidence"]
+            for item in result["standards_detection"].values()
+            if item["detected"]
+        ))
+        mapping_by_sheet = {
+            item["source_sheet"]: item["column_mapping"]
+            for item in result["hardware_workbook_analysis"]["sheet_profiles"]
+        }
+        self.assertEqual(
+            mapping_by_sheet["NVMe_MI_Management"]["Property_Name"],
+            "attributes.nvme.mi.property_name",
+        )
+        self.assertEqual(
+            mapping_by_sheet["NVMe_MI_Management"]["Property_Value"],
+            "attributes.nvme.mi.property_value",
+        )
+        self.assertNotEqual(
+            mapping_by_sheet["NVMe_MI_Management"]["Property_Name"],
+            "attributes.cim.property_name",
+        )
+        self.assertEqual(
+            mapping_by_sheet["PCIe_Link"]["Current_Generation"],
+            "attributes.pcie.generation",
+        )
+        self.assertEqual(
+            mapping_by_sheet["PCIe_Link"]["Vendor_ID"],
+            "attributes.pci_vendor_id",
+        )
+        self.assertEqual(
+            mapping_by_sheet["M.2"]["M.2 protocol version"],
+            "attributes.pcie.m2.protocol_version",
+        )
+        self.assertGreater(
+            result["cross_sheet_relationships"]["relationship_count"],
+            0,
+        )
+        self.assertGreater(
+            result["cross_sheet_relationships"]["linked_row_pair_count"],
+            0,
+        )
+        self.assertTrue(any(
+            item["relationship_type"] == "declared_protocol_compatibility"
+            for item in result["cross_sheet_relationships"]["relationships"]
+        ))
+        self.assertEqual(
+            result["connectivity_time_series"]["status"],
+            "available",
+        )
+        self.assertGreaterEqual(
+            result["connectivity_time_series"]["point_count"],
+            2,
+        )
+        report = result["hardware_workbook_analysis"]["test_report"]
+        self.assertEqual(report["total_count"], 18)
+        self.assertEqual(
+            {item["test_id"] for item in report["results"]},
+            {f"T{index:02}" for index in range(1, 19)},
+        )
+        self.assertEqual(report["status"], "PASS")
+        series_metrics = {
+            item["metric"]: item
+            for item in result["connectivity_time_series"]["series"]
+        }
+        self.assertIn("nvme.namespace_count_reported", series_metrics)
+        self.assertEqual(
+            series_metrics["nvme.namespace_count_reported"]["point_count"],
+            2,
+        )
+
+    def test_connectivity_domain_validation_rejects_bad_identifiers_and_counts(self):
+        result = analyze_hardware_workbook(
+            "HardwareAI_Phase2_Connectivity_Test.xlsx",
+            _connectivity_workbook(invalid_values=True),
+        )
+
+        assert result is not None
+        validation = result["hardware_domain_validation"]
+        self.assertEqual(validation["status"], "warning")
+        self.assertLess(validation["quality_score"], 100)
+        self.assertIn("PCIe_Link.PCI_Address", validation["invalid_values"])
+        self.assertIn("PCIe_Link.Vendor_ID", validation["invalid_values"])
+        self.assertIn("NVMe.Namespace_Count_Reported", validation["invalid_values"])
+        self.assertEqual(
+            result["data_quality"]["quality_score"],
+            validation["quality_score"],
+        )
+
+    def test_domain_validation_rejects_mismatched_m2_protocol_version(self):
+        result = analyze_hardware_workbook(
+            "HardwareAI_Phase2_Connectivity_Test.xlsx",
+            _connectivity_workbook(mismatched_m2_version=True),
+        )
+
+        assert result is not None
+        validation = result["hardware_domain_validation"]
+        self.assertEqual(validation["status"], "warning")
+        self.assertEqual(
+            validation["invalid_values"]["M.2.m2_protocol_version_mismatch"],
+            1,
+        )
+        report = result["hardware_workbook_analysis"]["test_report"]
+        m2_test = next(item for item in report["results"] if item["test_id"] == "T06")
+        self.assertEqual(m2_test["status"], "FAIL")
+
     def test_keeps_unknown_fields_and_separates_product_id_from_product_name(self):
         result = analyze_hardware_workbook(
             "HardwareAI_Phase1_System_Firmware_Test.xlsx",
@@ -316,8 +549,36 @@ class HardwareWorkbookAnalysisTests(unittest.TestCase):
             {item["source_sheet"] for item in classification["monitoring_protocols"]},
             {"Redfish_Thermal", "IPMI_Sensors"},
         )
+        self.assertTrue(any(
+            item["metric"] == "sensor:CPU Package"
+            and item["point_count"] == 2
+            for item in result["connectivity_time_series"]["series"]
+        ))
         self.assertEqual(result["data_quality"]["quality_score"], 100)
         self.assertEqual(result["data_quality"]["invalid_rows"], 0)
+
+    def test_single_timestamp_does_not_claim_available_time_series(self):
+        result = analyze_connectivity_time_series(
+            [
+                (
+                    "NVMe",
+                    pd.DataFrame({
+                        "Collected At": ["2026-11-29T08:00:00Z"],
+                        "Namespace_Count_Reported": [2],
+                    }),
+                    {
+                        "Collected At": "attributes.sensor.timestamp",
+                        "Namespace_Count_Reported": (
+                            "attributes.nvme.namespace_count_reported"
+                        ),
+                    },
+                )
+            ]
+        )
+
+        self.assertEqual(result["status"], "insufficient_data")
+        self.assertEqual(result["series_count"], 0)
+        self.assertEqual(result["series"][0]["status"], "insufficient_data")
 
     def test_quality_report_counts_missing_invalid_duplicate_and_empty_rows(self):
         workbook_bytes = _phase_one_workbook()
@@ -362,6 +623,61 @@ class HardwareWorkbookAnalysisTests(unittest.TestCase):
         missing = next(item for item in report["results"] if item["test_id"] == "T13")
         self.assertEqual(missing["status"], "FAIL")
         self.assertIn("row is missing", missing["evidence"])
+
+    def test_bus_connectivity_workbook_is_ingested_and_classified(self):
+        workbook = Workbook()
+        pcie = workbook.active
+        pcie.title = "PCIe_Inventory"
+        pcie.append([
+            "PCI Vendor ID",
+            "PCI Device ID",
+            "PCIe Generation",
+            "PCIe Link Speed",
+            "PCIe Lane Width",
+        ])
+        pcie.append(["0x8086", "0x1234", "Gen 4", "16 GT/s", 16])
+        m2 = workbook.create_sheet("M2_NVMe")
+        m2.append(["M.2 Key", "NVMe Controller ID", "NVMe Namespace ID", "NVMe NQN"])
+        m2.append(["M", "1", "1", "nqn.example"])
+        output = io.BytesIO()
+        workbook.save(output)
+
+        result = analyze_hardware_workbook(
+            "bus_connectivity.xlsx",
+            output.getvalue(),
+        )
+        assert result is not None
+        self.assertEqual(
+            set(result["hardware_standards"]["detected_ids"]),
+            {"PCI", "PCIE", "PCIE_M2", "NVME"},
+        )
+        self.assertEqual(
+            result["ingestion"]["sheets"][0]["role"],
+            "hardware_bus",
+        )
+        self.assertTrue(result["classification"]["bus_connectivity"])
+        self.assertEqual(
+            {
+                item["source_sheet"]
+                for item in result["classification"]["bus_connectivity"]
+            },
+            {"PCIe_Inventory", "M2_NVMe"},
+        )
+        self.assertTrue(result["standards_detection"]["PCIe"]["detected"])
+        self.assertTrue(result["standards_detection"]["PCIe_M.2"]["detected"])
+        self.assertTrue(result["standards_detection"]["NVMe"]["detected"])
+        mappings = {
+            profile["source_sheet"]: profile["column_mapping"]
+            for profile in result["hardware_workbook_analysis"]["sheet_profiles"]
+        }
+        self.assertEqual(
+            mappings["PCIe_Inventory"]["PCIe Lane Width"],
+            "attributes.pcie.lane_width",
+        )
+        self.assertEqual(
+            mappings["M2_NVMe"]["NVMe Namespace ID"],
+            "attributes.nvme.namespace_id",
+        )
 
     def test_non_hardware_workbook_falls_back_to_existing_analysis(self):
         workbook = Workbook()

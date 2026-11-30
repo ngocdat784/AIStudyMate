@@ -1,5 +1,5 @@
 {
-  "version": "1.0.0",
+  "version": "1.2.0",
   "policy": "Do not infer permission to redistribute, commercialize, or train models from public accessibility.",
   "sources": [
     {"source_id": "dmtf_smbios", "license": "not_reviewed", "commercial_use": "not_verified", "redistribution": "not_verified", "ai_training": "not_verified", "reviewed_at": null, "notes": "Check the specific specification's copyright and distribution terms before collecting or using document text."},
@@ -7,6 +7,13 @@
     {"source_id": "uefi_specifications", "license": "not_reviewed", "commercial_use": "not_verified", "redistribution": "not_verified", "ai_training": "not_verified", "reviewed_at": null, "notes": "Review UEFI Forum terms for each specification and version."},
     {"source_id": "dmtf_redfish", "license": "not_reviewed", "commercial_use": "not_verified", "redistribution": "not_verified", "ai_training": "not_verified", "reviewed_at": null, "notes": "Review DMTF terms for each document and version."},
     {"source_id": "intel_ipmi", "license": "not_reviewed", "commercial_use": "not_verified", "redistribution": "not_verified", "ai_training": "not_verified", "reviewed_at": null, "notes": "Review Intel's terms and the applicable IPMI specification license."},
-    {"source_id": "opentelemetry_hardware_conventions", "license": "Apache-2.0 (repository; verify individual files)", "commercial_use": "verify_before_use", "redistribution": "verify_before_use", "ai_training": "not_authorized_by_this_metadata", "reviewed_at": null, "notes": "Repository-level license does not automatically clear every referenced source or third-party contribution."}
+    {"source_id": "opentelemetry_hardware_conventions", "license": "Apache-2.0 (repository; verify individual files)", "commercial_use": "verify_before_use", "redistribution": "verify_before_use", "ai_training": "not_authorized_by_this_metadata", "reviewed_at": null, "notes": "Repository-level license does not automatically clear every referenced source or third-party contribution."},
+    {"source_id": "pcisig_specifications", "license": "restricted; written permission required for commercial AI development", "commercial_use": "requires_written_permission", "redistribution": "not_verified", "ai_training": "prohibited_without_written_permission", "reviewed_at": null, "notes": "Per project policy, do not download, reproduce, train on, or use PCI-SIG specification text for commercial AI development without prior written permission. This knowledge pack contains metadata and original structural field mappings only."},
+    {"source_id": "usb_if_documents", "license": "not_reviewed", "commercial_use": "not_verified", "redistribution": "not_verified", "ai_training": "not_verified", "reviewed_at": null, "notes": "Review the applicable USB-IF document terms before collecting or using specification content."},
+    {"source_id": "sata_io", "license": "not_reviewed", "commercial_use": "not_verified", "redistribution": "not_verified", "ai_training": "not_verified", "reviewed_at": null, "notes": "Review SATA-IO terms for each document and version before collecting or using specification content."},
+    {"source_id": "nvm_express", "license": "not_reviewed", "commercial_use": "not_verified", "redistribution": "not_verified", "ai_training": "not_verified", "reviewed_at": null, "notes": "Review NVM Express terms for each document and version before collecting or using specification content."},
+    {"source_id": "snia_storage", "license": "not_reviewed", "commercial_use": "not_verified", "redistribution": "not_verified", "ai_training": "not_verified", "reviewed_at": null, "notes": "Review the license of each SNIA resource and referenced third-party material before use."},
+    {"source_id": "sd_association", "license": "not_reviewed", "commercial_use": "not_verified", "redistribution": "not_verified", "ai_training": "not_verified", "reviewed_at": null, "notes": "Review SD Association terms for each document and version before collecting or using specification content."},
+    {"source_id": "intel_thunderbolt", "license": "not_reviewed", "commercial_use": "not_verified", "redistribution": "not_verified", "ai_training": "not_verified", "reviewed_at": null, "notes": "Review Intel's terms for each resource before collecting or using specification content."}
   ]
 }

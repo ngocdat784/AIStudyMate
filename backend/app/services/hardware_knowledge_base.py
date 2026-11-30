@@ -80,24 +80,36 @@ def _match_sensors(column: str) -> list[dict[str, str]]:
     if not isinstance(sensors, list):
         raise ValueError("Sensor dictionary must contain a sensors list.")
     normalized = _normalize_header(column).replace("_", " ")
-    matches = []
+    matches: list[tuple[int, dict[str, str]]] = []
     for sensor in sensors:
         if not isinstance(sensor, dict):
             continue
         aliases = sensor.get("aliases", [])
-        if any(
-            re.search(
+        matched_lengths = [
+            len(_normalize_header(alias).replace("_", " "))
+            for alias in aliases
+            if re.search(
                 rf"(?<!\w){re.escape(_normalize_header(alias).replace('_', ' '))}(?!\w)",
                 normalized,
             )
-            for alias in aliases
-        ):
-            matches.append({
-                "id": str(sensor["id"]),
-                "unit": str(sensor["unit"]),
-                "category": str(sensor["category"]),
-            })
-    return matches
+        ]
+        if matched_lengths:
+            matches.append((
+                max(matched_lengths),
+                {
+                    "id": str(sensor["id"]),
+                    "unit": str(sensor["unit"]),
+                    "category": str(sensor["category"]),
+                },
+            ))
+    if not matches:
+        return []
+    longest_match = max(length for length, _ in matches)
+    return [
+        sensor
+        for length, sensor in matches
+        if length == longest_match
+    ]
 
 
 def _infer_unknown_field(
@@ -189,6 +201,31 @@ def profile_hardware_dataframe(dataframe: pd.DataFrame) -> dict[str, Any]:
     mapped_categories: set[str] = set()
     unit_mappings: list[dict[str, str]] = []
     recognized_sensors: list[dict[str, str]] = []
+    unit_dictionary = load_knowledge_json("dictionaries/unit_dictionary.json")
+    known_units = {
+        unit.casefold()
+        for group in unit_dictionary.get("normalization", {}).values()
+        if isinstance(group, dict)
+        for unit in group
+    }
+
+    def append_unit_mapping(
+        source_column: str,
+        source_unit: str,
+    ) -> None:
+        normalized_unit = normalize_unit_label(source_unit)
+        if normalized_unit is None or (
+            normalized_unit == source_unit
+            and source_unit.casefold() not in known_units
+        ):
+            return
+        unit_mappings.append({
+            "source_column": source_column,
+            "source_unit": source_unit,
+            "normalized_unit": normalized_unit,
+            "normalization_changed": normalized_unit != source_unit,
+        })
+
     for column in dataframe.columns:
         source = str(column)
         target = alias_to_target.get(_normalize_header(source))
@@ -235,13 +272,7 @@ def profile_hardware_dataframe(dataframe: pd.DataFrame) -> dict[str, Any]:
 
         header_unit = re.search(r"[\[(]([^\])]+)[\])]\s*$", source)
         if header_unit:
-            normalized_unit = normalize_unit_label(header_unit.group(1))
-            if normalized_unit is not None and normalized_unit != header_unit.group(1):
-                unit_mappings.append({
-                    "source_column": source,
-                    "source_unit": header_unit.group(1),
-                    "normalized_unit": normalized_unit,
-                })
+            append_unit_mapping(source, header_unit.group(1))
         elif re.search(r"(?:^|[_\s])(?:unit|units|uom)(?:$|[_\s])", source, re.I):
             observed_units = (
                 dataframe[column]
@@ -252,13 +283,7 @@ def profile_hardware_dataframe(dataframe: pd.DataFrame) -> dict[str, Any]:
                 .unique()[:20]
             )
             for observed_unit in observed_units:
-                normalized_unit = normalize_unit_label(observed_unit)
-                if normalized_unit is not None and normalized_unit != observed_unit:
-                    unit_mappings.append({
-                        "source_column": source,
-                        "source_unit": observed_unit,
-                        "normalized_unit": normalized_unit,
-                    })
+                append_unit_mapping(source, observed_unit)
 
     return {
         "schema_version": "1.0.0",

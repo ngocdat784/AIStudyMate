@@ -137,7 +137,7 @@ class HardwareAnalysisJobTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200, response.text)
         pack = response.json()
-        self.assertEqual(pack["knowledge_base_version"], "1.0.0")
+        self.assertEqual(pack["knowledge_base_version"], "1.2.0")
         self.assertTrue(pack["sources"])
         self.assertTrue(pack["license_review"]["sources"])
         self.assertIn(

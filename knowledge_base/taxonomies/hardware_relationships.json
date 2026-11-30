@@ -1,5 +1,5 @@
 {
-  "version": "1.0.0",
+  "version": "1.2.0",
   "relationships": [
     {"from": "system", "relation": "contains", "to": "motherboard"},
     {"from": "motherboard", "relation": "hosts", "to": "cpu"},
@@ -7,6 +7,13 @@
     {"from": "system", "relation": "contains", "to": "gpu"},
     {"from": "system", "relation": "contains", "to": "storage"},
     {"from": "sensor", "relation": "measures", "to": "power_thermal_metric"},
-    {"from": "bmc", "relation": "manages", "to": "server_hardware"}
+    {"from": "bmc", "relation": "manages", "to": "server_hardware"},
+    {"from": "motherboard", "relation": "provides_bus", "to": "pcie_link"},
+    {"from": "pcie_link", "relation": "connects", "to": "bus_device"},
+    {"from": "expansion_card", "relation": "connects_via", "to": "pcie_link"},
+    {"from": "m2_module", "relation": "uses_interface", "to": "bus_connectivity"},
+    {"from": "storage", "relation": "uses_protocol", "to": "storage_interface"},
+    {"from": "usb_host", "relation": "connects", "to": "usb_device"},
+    {"from": "sdio_host", "relation": "connects", "to": "sdio_device"}
   ]
 }

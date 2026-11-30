@@ -151,7 +151,8 @@ report each detected header row, original headers, and row/column counts;
 documentation and test-metadata sheets remain visible in ingestion totals but
 are excluded from hardware classification. `hardware_workbook_analysis`
 reports per-sheet mappings, structural evidence for SMBIOS/DMI, UEFI, ACPI,
-CIM, Redfish, IPMI, and UEFI PI, and normalized sensor readings with their
+CIM, Redfish, IPMI, UEFI PI, PCI/PCIe, PCIe CEM/M.2, USB, Thunderbolt, SATA,
+SAS, NVMe, NVMe-MI, SD, and SDIO, and normalized sensor readings with their
 source sheet, device, units, health/status, timestamp, and available thresholds.
 SMBIOS Type 0 is classified as firmware metadata, separately from physical
 inventory structures. Product IDs and vendor IDs remain generic identifiers
@@ -179,6 +180,11 @@ standards.
 The Knowledge Base does not include copied specification PDFs. Source pages
 remain catalogued as not downloaded, and license/commercial/redistribution/AI
 training permissions must be reviewed before importing document content.
+The PCI-SIG commercial-AI written-permission restriction is explicitly
+recorded in license metadata. Connectivity signatures rely on
+protocol-specific columns; generic identifiers or link-speed columns alone
+do not assert a bus standard. These detections are structural hints, not
+conformance checks.
 
 Apply migrations before starting the API:
 
