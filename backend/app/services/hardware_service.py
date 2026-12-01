@@ -34,6 +34,12 @@ from app.services.analysis_readiness_service import (
 )
 from app.services.hardware_standards import detect_hardware_standards
 from app.services.hardware_knowledge_base import profile_hardware_dataframe
+from app.services.telemetry_interoperability import (
+    detect_telemetry_source_profiles,
+    extract_document_metadata,
+    normalize_telemetry_frames,
+    validate_telemetry_records,
+)
 
 
 GEMINI_MODEL = "gemini-3.5-flash-lite"
@@ -214,6 +220,32 @@ def build_fallback_deep_analysis() -> dict[str, Any]:
         "risk_areas": [],
         "recommended_actions": [],
         "ai_status": "temporarily_unavailable",
+    }
+
+
+def _build_hardware_telemetry(dataframe: pd.DataFrame) -> dict[str, Any]:
+    frame = dataframe.copy()
+    frame.attrs.update(dataframe.attrs)
+    filename = str(frame.attrs.get("source_filename", "hardware_upload.csv"))
+    frames = [frame]
+    metadata = extract_document_metadata(frames)
+    source_profiles = detect_telemetry_source_profiles(filename, frames)
+    records = normalize_telemetry_frames(
+        frames,
+        source_profiles,
+        filename=filename,
+        document_metadata=metadata,
+    )
+    return {
+        "source_profiles": source_profiles,
+        "records": records,
+        "metadata": metadata,
+        "resource_attributes": metadata["resource_attributes"],
+        "collection_timestamp_raw": metadata["collection_timestamp_raw"],
+        "timestamp_scope": metadata["timestamp_scope"],
+        "record_validation": validate_telemetry_records(records),
+        "raw_values_preserved": True,
+        "unit_conversion_applied": False,
     }
 
 
@@ -2318,7 +2350,280 @@ def _analyze_available_domains(
             "metrics": metrics,
             "limitations": detail.get("analysis_limitations", []),
         }
+    results.update(_analyze_hardware_topics(dataframe))
     return results
+
+
+def _analyze_hardware_topics(
+    dataframe: pd.DataFrame,
+) -> dict[str, dict[str, Any]]:
+    profile = profile_hardware_dataframe(dataframe)
+    mapped_columns: dict[str, str] = {
+        target: source
+        for source, target in profile["column_mapping"].items()
+    }
+    sensor_column = mapped_columns.get("attributes.sensor_name")
+    value_column = mapped_columns.get("attributes.sensor_value")
+    unit_column = mapped_columns.get("attributes.sensor.reading_unit")
+
+    topic_patterns = {
+        "cpu": (
+            "Phân tích CPU",
+            re.compile(r"\b(cpu|processor|microprocessor|cores?|threads?)\b", re.I),
+        ),
+        "gpu": (
+            "Phân tích GPU",
+            re.compile(
+                r"\b(gpu|graphics?|nvidia|geforce|radeon|cuda|rocm|vram|"
+                r"shader|tensor cores?|ray tracing)\b",
+                re.I,
+            ),
+        ),
+        "memory": (
+            "Phân tích bộ nhớ",
+            re.compile(
+                r"\b(memory|ram|dram|ddr[0-9]?|lpddr|gddr|hbm|spd|"
+                r"cas latency|memory clock)\b",
+                re.I,
+            ),
+        ),
+        "storage": (
+            "Phân tích lưu trữ",
+            re.compile(
+                r"\b(storage|nvme|ssd|hdd|smart|sas|sata|scsi|"
+                r"power.on hours|media errors)\b",
+                re.I,
+            ),
+        ),
+        "power_thermal": (
+            "Phân tích nguồn và nhiệt",
+            re.compile(
+                r"\b(power|voltage|volt|current|watt|thermal|temperature|"
+                r"temp|fan|pump|rpm|humidity|throttling)\b",
+                re.I,
+            ),
+        ),
+        "connectivity": (
+            "Phân tích kết nối phần cứng",
+            re.compile(
+                r"\b(pcie|pci express|usb|thunderbolt|ethernet|network|"
+                r"wifi|bluetooth|smbus|i2c|displayport|hdmi)\b",
+                re.I,
+            ),
+        ),
+        "system": (
+            "Phân tích hệ thống và firmware",
+            re.compile(
+                r"\b(motherboard|baseboard|bios|uefi|chipset|firmware|"
+                r"device tree|system board)\b",
+                re.I,
+            ),
+        ),
+        "telemetry": (
+            "Phân tích telemetry phần cứng",
+            re.compile(
+                r"\b(sensor|telemetry|hwmon|sysfs|prometheus|opentelemetry|"
+                r"hwinfo|aida64|librehardwaremonitor|performance counter)\b",
+                re.I,
+            ),
+        ),
+    }
+    column_text = " ".join(str(column) for column in dataframe.columns)
+    row_texts = [
+        " ".join(
+            str(value)
+            for value in row
+            if value is not None
+            and not (
+                pd.api.types.is_scalar(value)
+                and bool(pd.isna(value))
+            )
+        )
+        for row in dataframe.itertuples(index=False, name=None)
+    ]
+    results: dict[str, dict[str, Any]] = {}
+
+    for domain, (title, pattern) in topic_patterns.items():
+        matching_positions = [
+            index
+            for index, row_text in enumerate(row_texts)
+            if pattern.search(row_text)
+        ]
+        if not matching_positions and not pattern.search(column_text):
+            continue
+        if not matching_positions:
+            matching_positions = list(range(len(dataframe.index)))
+
+        matched_rows = dataframe.iloc[matching_positions]
+        metrics: dict[str, dict[str, int | str | None]] = {
+            "matched_records": {
+                "value": len(matching_positions),
+                "unit": "records",
+            }
+        }
+        if sensor_column is not None and sensor_column in matched_rows:
+            signals = (
+                matched_rows[sensor_column]
+                .dropna()
+                .astype(str)
+                .str.strip()
+            )
+            signal_count = int(signals.loc[signals.ne("")].nunique())
+            if signal_count:
+                metrics["unique_sensors"] = {
+                    "value": signal_count,
+                    "unit": "sensors",
+                }
+        if value_column is not None and value_column in matched_rows:
+            numeric_values = pd.to_numeric(
+                matched_rows[value_column],
+                errors="coerce",
+            ).dropna()
+            if not numeric_values.empty:
+                metrics["numeric_readings"] = {
+                    "value": len(numeric_values),
+                    "unit": "readings",
+                }
+        if unit_column is not None and unit_column in matched_rows:
+            unit_count = int(
+                matched_rows[unit_column]
+                .dropna()
+                .astype(str)
+                .str.strip()
+                .loc[lambda values: values.ne("")]
+                .nunique()
+            )
+            if unit_count:
+                metrics["observed_units"] = {
+                    "value": unit_count,
+                    "unit": "unit types",
+                }
+
+        numeric_count = metrics.get("numeric_readings", {}).get("value", 0)
+        summary = (
+            f"Nhận diện {len(matching_positions)} bản ghi liên quan đến chủ đề "
+            f"{domain.replace('_', ' ')}."
+        )
+        if numeric_count:
+            summary += f" Có {numeric_count} giá trị đo dạng số."
+        results[domain] = {
+            "title": title,
+            "summary": summary,
+            "metrics": metrics,
+            "limitations": [
+                "Phân nhóm dựa trên tên trường và nhãn trong dữ liệu; "
+                "không gộp các số đo khác đơn vị hoặc suy diễn giá trị còn thiếu."
+            ],
+        }
+    return results
+
+
+def _analyze_hardware_only_dataset(
+    dataframe: pd.DataFrame,
+    classification: dict[str, Any],
+) -> dict[str, Any]:
+    nonempty_rows = pd.Series(
+        [
+            any(
+                value is not None
+                and not (
+                    pd.api.types.is_scalar(value)
+                    and bool(pd.isna(value))
+                )
+                and bool(str(value).strip())
+                for value in row
+            )
+            for row in dataframe.itertuples(index=False, name=None)
+        ],
+        index=dataframe.index,
+        dtype=bool,
+    )
+    row_count = len(dataframe.index)
+    data_rows = int(nonempty_rows.sum())
+    empty_rows = row_count - data_rows
+    domain_analyses = _analyze_available_domains(dataframe, classification)
+    hardware_profile = profile_hardware_dataframe(dataframe)
+    hardware_standards = detect_hardware_standards(dataframe)
+    hardware_telemetry = _build_hardware_telemetry(dataframe)
+    insights = [
+        analysis["summary"]
+        for analysis in domain_analyses.values()
+    ]
+    warnings = list(dict.fromkeys(
+        limitation
+        for analysis in domain_analyses.values()
+        for limitation in analysis["limitations"]
+    ))
+    if not warnings:
+        warnings.append("Chưa có đủ nhãn cảm biến để tạo phần phân tích theo chủ đề.")
+
+    return {
+        "analysis_type": classification["analysis_type"] or "hardware",
+        "title": "Phân tích dữ liệu phần cứng",
+        "summary": (
+            f"Đã đọc {data_rows} bản ghi phần cứng. "
+            "Không chạy phân tích sản xuất cho bộ dữ liệu này."
+        ),
+        "kpis": [],
+        "insights": insights,
+        "warnings": warnings,
+        "recommendations": [],
+        "product_performance": [],
+        "model_performance": [],
+        "component_performance": [],
+        "supplier_performance": [],
+        "batch_performance": [],
+        "defect_type_analysis": [],
+        "daily_production": [],
+        "data_scope": {
+            "has_product_data": False,
+            "has_model_data": False,
+            "has_component_data": False,
+            "has_supplier_data": False,
+            "has_batch_data": False,
+            "has_defect_type_data": False,
+            "has_quality_status_data": False,
+            "has_defect_data": False,
+            "has_downtime_data": False,
+            "has_date_data": False,
+        },
+        "data_quality": {
+            "quality_score": None,
+            "quality_status": "not_assessed",
+            "scoring_basis": "Manufacturing quality criteria are not applicable to hardware telemetry.",
+            "total_rows": row_count,
+            "data_rows": data_rows,
+            "valid_rows": None,
+            "invalid_rows": None,
+            "empty_rows": empty_rows,
+            "duplicate_rows": None,
+            "missing_values": {},
+            "invalid_values": {},
+            "negative_values": {},
+            "missing_columns": [],
+            "warnings": [
+                "Chưa đánh giá chất lượng theo các tiêu chí dữ liệu sản xuất."
+            ],
+        },
+        "data_processing": {
+            "rows_after_deduplication": data_rows,
+            "rows_used_for_kpi": 0,
+            "invalid_metric_rows_excluded": 0,
+            "invalid_metric_rows_excluded_by_metric": {},
+        },
+        "anomaly_analysis": {
+            "status": "not_assessed",
+            "findings": {},
+        },
+        "ai_analysis": build_fallback_deep_analysis(),
+        "ai_status": "not_requested",
+        "evidence": [],
+        "dataset_classification": classification,
+        "domain_analyses": domain_analyses,
+        "hardware_standards": hardware_standards,
+        "hardware_profile": hardware_profile,
+        "telemetry": hardware_telemetry,
+    }
 
 
 def _analyze_partial_hardware_dataset(
@@ -2434,6 +2739,7 @@ def _analyze_partial_hardware_dataset(
         "domain_analyses": domain_analyses,
         "hardware_standards": detect_hardware_standards(dataframe),
         "hardware_profile": profile_hardware_dataframe(dataframe),
+        "telemetry": _build_hardware_telemetry(dataframe),
     }
 
 
@@ -2443,6 +2749,11 @@ def analyze_hardware_dataframe(
     classification = classify_analysis_dataset(dataframe)
     ensure_analysis_ready(classification, "general")
     if not classification["analyses"]["production"]["ready"]:
+        if classification["domain"] == "hardware":
+            return _analyze_hardware_only_dataset(
+                dataframe,
+                classification,
+            )
         return _analyze_partial_hardware_dataset(dataframe, classification)
 
     kpis = calculate_hardware_kpis(
@@ -2556,5 +2867,6 @@ def analyze_hardware_dataframe(
     )
     result["hardware_standards"] = detect_hardware_standards(dataframe)
     result["hardware_profile"] = profile_hardware_dataframe(dataframe)
+    result["telemetry"] = _build_hardware_telemetry(dataframe)
 
     return result

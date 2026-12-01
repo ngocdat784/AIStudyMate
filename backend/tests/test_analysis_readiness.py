@@ -74,3 +74,35 @@ def test_general_hardware_analysis_runs_available_domains_without_production():
     assert result["unified_analysis"]["kpi_results"]["production"]["value"] is None
     assert "material" in result["domain_analyses"]
     assert "predictive" in result["domain_analyses"]
+
+
+def test_hardware_sensor_analysis_adds_only_detected_topic_sections():
+    result = analyze_hardware_dataframe(
+        pd.DataFrame(
+            {
+                "Sensor": [
+                    "CPU Package Temperature",
+                    "GPU Temperature",
+                    "Memory Clock",
+                    "Fan Speed",
+                ],
+                "Value": [87, 73, 2800, 1450],
+                "Unit": ["deg C", "C", "MHz", "RPM"],
+                "Device": [
+                    "Intel Core i7",
+                    "NVIDIA RTX",
+                    "DDR5",
+                    "Chassis Fan",
+                ],
+            }
+        )
+    )
+
+    assert result["analysis_type"] == "hardware_telemetry"
+    assert result["dataset_classification"]["domain"] == "hardware"
+    assert "unified_analysis" not in result
+    domains = result["domain_analyses"]
+    assert {"cpu", "gpu", "memory", "power_thermal", "telemetry"} <= set(domains)
+    assert "storage" not in domains
+    assert domains["cpu"]["metrics"]["matched_records"]["value"] == 1
+    assert domains["cpu"]["metrics"]["numeric_readings"]["value"] == 1

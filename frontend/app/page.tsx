@@ -19,6 +19,26 @@ import {
   redirectToLogin,
 } from "../lib/auth";
 
+const SUPPORTED_HARDWARE_FILE_EXTENSIONS = [
+  ".csv",
+  ".xlsx",
+  ".pdf",
+  ".docx",
+  ".json",
+  ".xml",
+  ".txt",
+  ".log",
+  ".html",
+  ".htm",
+  ".png",
+  ".jpg",
+  ".jpeg",
+  ".parquet",
+  ".prom",
+  ".metrics",
+  ".openmetrics",
+];
+
 type KPI = {
   name: string;
   value: number | string;
@@ -364,6 +384,105 @@ type HardwareWorkbookIngestion = {
 type HardwareWorkbookAnalysis = {
   analysis_type: string;
   raw_values_preserved: boolean;
+  test_suite?: {
+    status: string;
+    execution_status: string;
+    test_case_count: number;
+    executed_count: number;
+    test_area_counts: Record<string, number>;
+    input_format_counts: Record<string, number>;
+    expected_result_counts: Record<string, number>;
+    expected_detection_criteria_rows: number;
+    score: {
+      earned_points: number;
+      max_points: number;
+      percentage: number | null;
+    };
+    accuracy: {
+      correct_cases: number;
+      evaluated_cases: number;
+      percentage: number | null;
+    };
+    status_counts: Record<string, number>;
+    group_results: Record<
+      string,
+      {
+        test_case_count: number;
+        score: number;
+        max_score: number;
+        accuracy: number | null;
+        status_counts: Record<string, number>;
+      }
+    >;
+    recognized_fields: string[];
+    detected_standards: string[];
+    relationships: Array<{
+      test_id: string;
+      relationship_type: string;
+      identifier: string;
+      source_paths: string[];
+      evidence: string;
+    }>;
+    conflicts: Array<{
+      test_id: string;
+      field: string;
+      values: string[];
+      source_paths: string[];
+      evidence: string;
+    }>;
+    error_counts: Record<string, number>;
+    note: string;
+    cases: Array<{
+      test_id: string;
+      test_area: string;
+      standard_or_source: string;
+      input_format: string;
+      raw_input: string;
+      expected_detection: string;
+      expected_result: string;
+      validation_focus: string;
+      difficulty: string;
+      notes: string;
+      source_sheet: string;
+      source_row: number;
+      execution_status: string;
+      actual?: {
+        assessment: string;
+        detected_domains: string[];
+        detected_standards: Array<{ id: string; name: string }>;
+        recognized_fields: string[];
+        normalized_values: Array<{
+          field: string;
+          raw_value: string;
+          raw_unit: string | null;
+          normalized_value: number;
+          normalized_unit: string;
+          normalization_basis: string;
+        }>;
+        warnings: string[];
+        unknowns: string[];
+        relationships: Array<{
+          relationship_type: string;
+          identifier: string;
+          source_paths: string[];
+          evidence: string;
+        }>;
+        conflicts: Array<{
+          field: string;
+          values: string[];
+          source_paths: string[];
+          evidence: string;
+        }>;
+        error?: { type: string; message: string };
+      };
+      evaluation?: {
+        status: string;
+        score: number;
+        max_score: number;
+        checks: Array<{ id: string; status: string; points: number }>;
+      };
+    }>;
+  };
   categories: Record<
     string,
     Array<{ source_sheet: string; matched_fields: string[] }>
@@ -1389,12 +1508,12 @@ export default function Home() {
         ?.toLowerCase();
 
     if (
-      ![".csv", ".xlsx", ".pdf", ".docx"].includes(
+      !SUPPORTED_HARDWARE_FILE_EXTENSIONS.includes(
         extension || ""
       )
     ) {
       setError(
-        "Chỉ hỗ trợ file CSV, XLSX, PDF có bảng văn bản hoặc DOCX."
+        "Chỉ hỗ trợ CSV, XLSX, JSON, XML, TXT, LOG, HTML, PDF, DOCX, ảnh, Parquet hoặc Prometheus."
       );
       return;
     }
@@ -2359,9 +2478,9 @@ export default function Home() {
           >
 
             <FileDropzone
-              accept=".csv,.xlsx,.pdf,.docx"
+              accept={SUPPORTED_HARDWARE_FILE_EXTENSIONS.join(",")}
               title="Upload hardware data"
-              hint="CSV/XLSX/PDF/DOCX · Ảnh được gửi Gemini để OCR bảng · Max 10MB"
+              hint="CSV/XLSX/JSON/XML/PDF/DOCX/TXT/LOG/HTML/ảnh/Parquet/Prometheus · Max 10MB"
               className="file-dropzone-home"
               showSelectedFiles={false}
               disabled={loading || comparisonLoading}
@@ -2371,7 +2490,7 @@ export default function Home() {
               <div>
                 <strong>Upload hardware data</strong>
                 <span>
-                  CSV/XLSX/PDF/DOCX · Ảnh được gửi Gemini để OCR bảng · Max
+                  CSV/XLSX/JSON/XML/PDF/DOCX/TXT/LOG/HTML/ảnh/Parquet/Prometheus · Max
                   10MB · Kéo thả hoặc nhấn để chọn
                 </span>
               </div>
@@ -3509,6 +3628,204 @@ export default function Home() {
                   {result.data_quality.duplicate_rows ?? 0} trùng ·{" "}
                   {result.data_quality.empty_rows ?? 0} dòng trống
                 </p>
+                {result.hardware_workbook_analysis.test_suite && (
+                  <div>
+                    {(() => {
+                      const suite =
+                        result.hardware_workbook_analysis.test_suite!;
+                      return (
+                        <>
+                          <h4>
+                            HardwareAI Test Suite: {suite.executed_count}/
+                            {suite.test_case_count} ca đã chạy ·{" "}
+                            {suite.score.earned_points}/{suite.score.max_points} điểm (
+                            {suite.score.percentage ?? 0}%)
+                          </h4>
+                          <p>{suite.note}</p>
+                          <p>
+                            Expected vs Actual: {suite.accuracy.correct_cases}/
+                            {suite.accuracy.evaluated_cases} đúng kỳ vọng
+                            {suite.accuracy.percentage !== null
+                              ? ` (${suite.accuracy.percentage}%)`
+                              : ""}
+                            {" · "}
+                            PASS {suite.status_counts.PASS ?? 0} · FAIL{" "}
+                            {suite.status_counts.FAIL ?? 0} · WARNING{" "}
+                            {suite.status_counts.WARNING ?? 0} · UNKNOWN{" "}
+                            {suite.status_counts.UNKNOWN ?? 0}
+                          </p>
+                          <p>
+                            Đã nhận diện {suite.detected_standards.length} chuẩn ·{" "}
+                            {suite.recognized_fields.length} trường ·{" "}
+                            {suite.expected_detection_criteria_rows} dòng expected criteria ·{" "}
+                            {suite.relationships.length} liên kết ·{" "}
+                            {suite.conflicts.length} xung đột
+                          </p>
+                          <p>
+                            Lỗi: nhận diện{" "}
+                            {suite.error_counts.detection_errors ?? 0} · trích xuất{" "}
+                            {suite.error_counts.extraction_errors ?? 0} · chuẩn hóa{" "}
+                            {suite.error_counts.normalization_errors ?? 0} · expected{" "}
+                            {suite.error_counts.inference_errors ?? 0}
+                          </p>
+                          <div className="table-scroll">
+                            <table className="data-table">
+                              <thead>
+                                <tr>
+                                  <th>Nhóm</th>
+                                  <th>Điểm</th>
+                                  <th>Độ chính xác</th>
+                                  <th>Trạng thái</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {Object.entries(suite.group_results).map(
+                                  ([group, result]) => (
+                                    <tr key={group}>
+                                      <td>{group}</td>
+                                      <td>
+                                        {result.score}/{result.max_score}
+                                      </td>
+                                      <td>
+                                        {result.accuracy === null
+                                          ? "chưa đánh giá"
+                                          : `${(result.accuracy * 100).toFixed(2)}%`}
+                                      </td>
+                                      <td>
+                                        PASS {result.status_counts.PASS ?? 0} ·
+                                        FAIL {result.status_counts.FAIL ?? 0} ·
+                                        WARNING {result.status_counts.WARNING ?? 0} ·
+                                        UNKNOWN {result.status_counts.UNKNOWN ?? 0}
+                                      </td>
+                                    </tr>
+                                  )
+                                )}
+                              </tbody>
+                            </table>
+                          </div>
+                          <details>
+                            <summary>
+                              Xem Expected vs Actual theo từng Test_ID
+                            </summary>
+                            <div className="table-scroll">
+                              <table className="data-table">
+                                <thead>
+                                  <tr>
+                                    <th>Test ID</th>
+                                    <th>Nhóm / tiêu chuẩn</th>
+                                    <th>Raw Input / Expected</th>
+                                    <th>Actual / điểm</th>
+                                    <th>Tiêu chí chấm</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {suite.cases.map((testCase) => (
+                                    <tr
+                                      key={`${testCase.source_sheet}-${testCase.test_id}`}
+                                    >
+                                      <td>{testCase.test_id}</td>
+                                      <td>
+                                        {testCase.test_area}
+                                        {testCase.standard_or_source
+                                          ? ` · ${testCase.standard_or_source}`
+                                          : ""}
+                                      </td>
+                                      <td>
+                                        <strong>{testCase.input_format}</strong>
+                                        <pre>{testCase.raw_input}</pre>
+                                        <strong>Expected:</strong>{" "}
+                                        {testCase.expected_detection}
+                                        {testCase.expected_result
+                                          ? ` · ${testCase.expected_result}`
+                                          : ""}
+                                      </td>
+                                      <td>
+                                        <strong>
+                                          {testCase.evaluation?.status ??
+                                            testCase.execution_status}
+                                        </strong>
+                                        <p>
+                                          Actual:{" "}
+                                          {testCase.actual?.assessment ?? "UNKNOWN"}
+                                        </p>
+                                        {" · "}
+                                        {testCase.evaluation?.score ?? 0}/
+                                        {testCase.evaluation?.max_score ?? 5}
+                                        <p>
+                                          Chuẩn:{" "}
+                                          {testCase.actual?.detected_standards
+                                            .map((standard) => standard.id)
+                                            .join(", ") || "—"}
+                                        </p>
+                                        <p>
+                                          Trường:{" "}
+                                          {testCase.actual?.recognized_fields
+                                            .join(", ") || "—"}
+                                        </p>
+                                        <p>
+                                          Chuẩn hóa:{" "}
+                                          {testCase.actual?.normalized_values
+                                            .map(
+                                              (measurement) =>
+                                                `${measurement.field}: ${measurement.raw_value}${measurement.raw_unit ?? ""} → ${measurement.normalized_value} ${measurement.normalized_unit}`
+                                            )
+                                            .join("; ") || "—"}
+                                        </p>
+                                        <p>
+                                          Liên kết:{" "}
+                                          {testCase.actual?.relationships
+                                            .map(
+                                              (relationship) =>
+                                                `${relationship.relationship_type} ${relationship.identifier} (${relationship.source_paths.join(", ")})`
+                                            )
+                                            .join("; ") || "—"}
+                                        </p>
+                                        <p>
+                                          Xung đột:{" "}
+                                          {testCase.actual?.conflicts
+                                            .map(
+                                              (conflict) =>
+                                                `${conflict.field}: ${conflict.values.join(" / ")}`
+                                            )
+                                            .join("; ") || "—"}
+                                        </p>
+                                        {testCase.actual?.warnings.map(
+                                          (warning) => (
+                                            <p key={warning}>WARNING: {warning}</p>
+                                          )
+                                        )}
+                                        {testCase.actual?.unknowns.map(
+                                          (unknown) => (
+                                            <p key={unknown}>UNKNOWN: {unknown}</p>
+                                          )
+                                        )}
+                                        {testCase.actual?.error && (
+                                          <p>
+                                            {testCase.actual.error.type}:{" "}
+                                            {testCase.actual.error.message}
+                                          </p>
+                                        )}
+                                      </td>
+                                      <td>
+                                        {testCase.evaluation?.checks.map(
+                                          (check) => (
+                                            <div key={check.id}>
+                                              {check.id}: {check.status}
+                                            </div>
+                                          )
+                                        )}
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          </details>
+                        </>
+                      );
+                    })()}
+                  </div>
+                )}
                 {result.hardware_workbook_analysis.phase1_test_report && (
                   <div>
                     <h4>

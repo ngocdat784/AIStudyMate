@@ -285,6 +285,124 @@ def profile_hardware_dataframe(dataframe: pd.DataFrame) -> dict[str, Any]:
             for observed_unit in observed_units:
                 append_unit_mapping(source, observed_unit)
 
+    normalized_columns = {
+        _normalize_header(column): str(column)
+        for column in dataframe.columns
+    }
+    sensor_column = next(
+        (
+            normalized_columns[name]
+            for name in (
+                "sensor",
+                "sensor name",
+                "sensor label",
+                "metric name",
+            )
+            if name in normalized_columns
+        ),
+        None,
+    )
+    if sensor_column is not None:
+        sensor_values = (
+            dataframe[sensor_column]
+            .dropna()
+            .astype(str)
+            .str.strip()
+        )
+        sensor_values = sensor_values.loc[sensor_values.ne("")]
+        has_hardware_sensor_labels = any(
+            re.search(
+                r"\b(cpu|processor|gpu|graphics|memory|ram|dram|ddr|"
+                r"temperature|temp|thermal|voltage|fan|pump|power|"
+                r"voltage|clock|rpm|nvme|disk|storage)\b",
+                value,
+                re.I,
+            )
+            for value in sensor_values
+        )
+        if has_hardware_sensor_labels:
+            contextual_columns = {
+                "attributes.sensor_value": (
+                    "value",
+                    "reading",
+                    "sensor value",
+                    "reading value",
+                    "current",
+                    "measurement value",
+                ),
+                "attributes.sensor.reading_unit": (
+                    "unit",
+                    "units",
+                    "uom",
+                    "reading unit",
+                    "measurement unit",
+                ),
+                "attributes.hardware.device_label": (
+                    "device",
+                    "device name",
+                    "component",
+                ),
+            }
+            attribute_categories = {
+                str(attribute.get("id")): str(attribute.get("category"))
+                for attribute in load_knowledge_json(
+                    "dictionaries/attribute_dictionary.json"
+                ).get("attributes", [])
+            }
+            for target, candidate_names in contextual_columns.items():
+                source = next(
+                    (
+                        normalized_columns[name]
+                        for name in candidate_names
+                        if name in normalized_columns
+                    ),
+                    None,
+                )
+                if source is None or source in column_mapping:
+                    continue
+                column_mapping[source] = target
+                unknown_fields = [
+                    field
+                    for field in unknown_fields
+                    if field["source_column"] != source
+                ]
+                category = attribute_categories.get(
+                    target.removeprefix("attributes.")
+                )
+                if category:
+                    mapped_categories.add(category)
+            mapped_categories.difference_update({"bus_connectivity", "monitoring"})
+            mapped_categories.add("monitoring_telemetry")
+            sensor_text = " ".join(sensor_values.tolist())
+            category_patterns = {
+                "cpu_processor": r"\b(cpu|processor|core|thread)\b",
+                "gpu_graphics": r"\b(gpu|graphics|nvidia|geforce|radeon|vram)\b",
+                "memory": r"\b(memory|ram|dram|ddr[0-9]?|lpddr|gddr|hbm)\b",
+                "power_thermal": r"\b(temperature|temp|thermal|voltage|fan|pump|rpm|power)\b",
+                "bus_connectivity": r"\b(pci(?:e)?|usb|thunderbolt|sata|sas|sdio)\b",
+            }
+            for category, pattern in category_patterns.items():
+                if re.search(pattern, sensor_text, re.I):
+                    mapped_categories.add(category)
+
+            existing_sensor_labels = {
+                (item.get("sensor_raw"), item.get("sensor_id"))
+                for item in recognized_sensors
+            }
+            for sensor_label in sensor_values.unique():
+                for sensor in _match_sensors(sensor_label):
+                    sensor_key = (sensor_label, sensor["id"])
+                    if sensor_key in existing_sensor_labels:
+                        continue
+                    recognized_sensors.append({
+                        "source_column": sensor_column,
+                        "sensor_raw": sensor_label,
+                        "sensor_id": sensor["id"],
+                        "unit": sensor["unit"],
+                        "category": sensor["category"],
+                    })
+                    existing_sensor_labels.add(sensor_key)
+
     return {
         "schema_version": "1.0.0",
         "raw_columns": [str(column) for column in dataframe.columns],

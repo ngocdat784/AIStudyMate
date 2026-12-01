@@ -300,9 +300,19 @@ def classify_analysis_dataset(
                 "The dataset is classified as RAM/memory architecture data."
             )
 
+    sensor_telemetry = {
+        target
+        for target in hardware_profile["column_mapping"].values()
+    } >= {
+        "attributes.sensor_name",
+        "attributes.sensor_value",
+    }
+
     return {
         "analysis_type": (
-            "hardware_connectivity"
+            "hardware_telemetry"
+            if sensor_telemetry
+            else "hardware_connectivity"
             if connectivity_only
             else "hardware_cpu_processor"
             if cpu_only
@@ -319,6 +329,20 @@ def classify_analysis_dataset(
             else "mixed" if domains else "unrecognized"
         ),
         "domains": sorted(set(domains)),
+        "hardware_domains": sorted({
+            category
+            for category in hardware_profile["hardware_categories"]
+            if category in {
+                "cpu_processor",
+                "gpu_graphics",
+                "memory",
+                "power_thermal",
+                "monitoring_telemetry",
+                "bus_connectivity",
+                "storage",
+                "system_firmware",
+            }
+        }),
         "recognized_fields": fields,
         "analyses": analyses,
         "hardware_profile": hardware_profile,

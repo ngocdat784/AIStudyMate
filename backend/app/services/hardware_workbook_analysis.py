@@ -18,6 +18,7 @@ from app.services.hardware_knowledge_base import (
     profile_hardware_dataframe,
 )
 from app.services.hardware_standards import detect_hardware_standards
+from app.services.hardware_test_execution import run_hardware_test_suite
 from app.services.hardware_connectivity_analysis import (
     analyze_connectivity_links,
     analyze_connectivity_time_series,
@@ -27,6 +28,8 @@ from app.services.hardware_domain_validation import validate_bus_connectivity_da
 from app.services.hardware_domain_validation import validate_cpu_processor_data
 from app.services.hardware_domain_validation import validate_gpu_graphics_data
 from app.services.hardware_domain_validation import validate_memory_data
+from app.services.hardware_domain_validation import validate_storage_reliability_data
+from app.services.hardware_domain_validation import validate_power_thermal_data
 
 
 MAX_WORKBOOK_ROWS = 100_000
@@ -51,6 +54,19 @@ _GPU_GRAPHICS_STANDARD_IDS = {
 _MEMORY_STANDARD_IDS = {
     "DDR4", "DDR5", "DDR6", "LPDDR", "GDDR", "HBM",
     "SPD", "XMP", "EXPO",
+}
+_STORAGE_RELIABILITY_STANDARD_IDS = {
+    "PCIE_M2", "SATA", "SAS", "NVME", "NVME_BASE",
+    "NVME_NVM_COMMAND_SET", "NVME_MI", "SD", "ATA_ACS", "SCSI",
+    "SMART", "SFF", "SNIA", "JEDEC_SSD_ENDURANCE",
+}
+_POWER_THERMAL_STANDARD_IDS = {
+    "ACPI", "ACPI_THERMAL", "IPMI", "IPMI_SENSOR_DATA", "REDFISH",
+    "REDFISH_THERMAL", "PMBUS", "SMBUS", "I2C", "IEC_62368_1",
+    "80_PLUS", "ATX", "ATX12VO", "ATX3",
+}
+_POWER_THERMAL_ANALYSIS_STANDARD_IDS = _POWER_THERMAL_STANDARD_IDS - {
+    "ACPI", "IPMI", "REDFISH",
 }
 _MEMORY_STANDARD_IDS = {
     "DDR4", "DDR5", "DDR6", "LPDDR", "GDDR", "HBM",
@@ -154,6 +170,46 @@ _CONTEXTUAL_ATTRIBUTE_MAPPINGS = {
         "spd_profile": "attributes.memory.spd_profile",
         "xmp_profile": "attributes.memory.xmp_profile",
         "expo_profile": "attributes.memory.expo_profile",
+    },
+    "power_thermal": {
+        "voltage": "attributes.power_thermal.output_voltage",
+        "input_voltage": "attributes.power_thermal.input_voltage",
+        "output_voltage": "attributes.power_thermal.output_voltage",
+        "current": "attributes.power_thermal.output_current",
+        "output_current": "attributes.power_thermal.output_current",
+        "power": "attributes.power_thermal.power_consumption",
+        "output_power": "attributes.power_thermal.output_power",
+        "energy": "attributes.power_thermal.energy",
+        "efficiency": "attributes.power_thermal.psu_efficiency",
+        "psu_efficiency": "attributes.power_thermal.psu_efficiency",
+        "power_factor": "attributes.power_thermal.power_factor",
+        "temperature": "attributes.power_thermal.temperature",
+        "temp": "attributes.power_thermal.temperature",
+        "cpu_temperature": "attributes.power_thermal.cpu_temperature",
+        "gpu_temperature": "attributes.power_thermal.gpu_temperature",
+        "vram_temperature": "attributes.power_thermal.vram_temperature",
+        "vrm_temperature": "attributes.power_thermal.vrm_temperature",
+        "ambient_temperature": "attributes.power_thermal.ambient_temperature",
+        "humidity": "attributes.power_thermal.humidity",
+        "fan_speed": "attributes.power_thermal.fan_speed",
+        "fan_rpm": "attributes.power_thermal.fan_speed",
+        "pump_speed": "attributes.power_thermal.pump_speed",
+        "pump_rpm": "attributes.power_thermal.pump_speed",
+        "thermal_throttling": "attributes.power_thermal.thermal_throttling",
+        "power_limit": "attributes.power_thermal.power_limit",
+        "power_state": "attributes.power_thermal.power_state",
+        "thermal_zone": "attributes.power_thermal.thermal_zone",
+        "thermal_trip_point": "attributes.power_thermal.thermal_trip_point",
+        "trip_point": "attributes.power_thermal.thermal_trip_point",
+        "safety_standard": "attributes.power_thermal.safety_standard",
+        "safety_class": "attributes.power_thermal.safety_class",
+        "energy_source_class": "attributes.power_thermal.energy_source_class",
+        "certification_reference": "attributes.power_thermal.certification_reference",
+        "efficiency_tier": "attributes.power_thermal.efficiency_tier",
+        "atx_version": "attributes.power_thermal.atx_version",
+        "atx12vo": "attributes.power_thermal.atx12vo",
+        "power_excursion": "attributes.power_thermal.power_excursion",
+        "gpu_power_connector": "attributes.power_thermal.gpu_power_connector",
     },
     "pi_phases": {
         "phase": "attributes.firmware.phase",
@@ -391,16 +447,23 @@ def _sheet_role(
     standards: dict[str, Any] | None = None,
 ) -> str:
     normalized_name = _normalize(name)
-    if dataframe is None:
-        return "empty"
+    if "test_summary" in normalized_name or normalized_name.endswith("_summary"):
+        return "test_summary"
     if normalized_name in {"readme", "about", "instructions"}:
         return "documentation"
+    if dataframe is None:
+        return "empty"
     columns = {_normalize(column) for column in dataframe.columns}
     if columns & _TEST_METADATA_HEADERS or "expected_detection" in normalized_name:
         return "test_metadata"
     if "device_label" in columns and columns & {"vendor_id", "product_id", "device_id"}:
         return "mixed_hardware_telemetry"
     detected_ids = set((standards or {}).get("detected_ids", []))
+    if detected_ids & {
+        "PMBUS", "SMBUS", "I2C", "ACPI_THERMAL", "IPMI_SENSOR_DATA",
+        "REDFISH_THERMAL",
+    }:
+        return "hardware_monitoring"
     if detected_ids & {"REDFISH", "IPMI"}:
         return "hardware_monitoring"
     if detected_ids & {"UEFI", "UEFI_PI"}:
@@ -457,7 +520,7 @@ def _parse_workbook(content: bytes) -> list[ParsedHardwareSheet]:
                 row_count=0,
                 empty_row_count=0,
                 column_count=0,
-                role="documentation" if _normalize(sheet_name) == "readme" else "unclassified",
+                role=_sheet_role(sheet_name, None),
                 detected_standards=[],
             ))
             continue
@@ -572,6 +635,18 @@ def _profile_sheet(
     ):
         contextual_targets.update(
             _CONTEXTUAL_ATTRIBUTE_MAPPINGS["memory"]
+        )
+    power_thermal_context = any(
+        token in context_name
+        for token in (
+            "power", "thermal", "pmbus", "smbus", "i2c", "psu", "vrm",
+            "environment", "ambient", "atx", "80 plus", "iec 62368",
+            "ipmi sensor", "redfish thermal",
+        )
+    )
+    if power_thermal_context:
+        contextual_targets.update(
+            _CONTEXTUAL_ATTRIBUTE_MAPPINGS["power_thermal"]
         )
     if "nvme_mi" in normalized_name or (
         "nvme" in normalized_name and "management" in normalized_name
@@ -910,6 +985,27 @@ def _numeric_value(value: Any) -> Any:
     return parsed.item() if hasattr(parsed, "item") else parsed
 
 
+_SENSOR_MEASUREMENT_PATTERN = re.compile(
+    r"^\s*([+-]?(?:\d+(?:,\d{3})*(?:\.\d+)?|\.\d+))\s*"
+    r"(°\s*[CF]|[A-Za-zµμ%/]+(?:\s+[A-Za-z]+)?)?\s*$",
+    re.I,
+)
+
+
+def _sensor_numeric_value(value: Any) -> tuple[Any, str | None]:
+    numeric = _numeric_value(value)
+    if numeric is not None:
+        return numeric, None
+    if isinstance(value, bool) or value is None or pd.isna(value):
+        return None, None
+    match = _SENSOR_MEASUREMENT_PATTERN.fullmatch(str(value))
+    if match is None:
+        return None, None
+    numeric = _numeric_value(match.group(1).replace(",", ""))
+    unit = match.group(2)
+    return numeric, unit.strip() if unit else None
+
+
 def _unit_suffix_from_column(column: str) -> str | None:
     normalized = _normalize(column)
     for suffix, unit in (
@@ -1133,10 +1229,12 @@ def _sensor_readings(sheets: list[ParsedHardwareSheet]) -> list[dict[str, Any]]:
                 raw_reading = row.get(columns.get(value_key, ""))
                 if pd.isna(raw_reading):
                     continue
-                reading = _numeric_value(raw_reading)
+                reading, embedded_unit = _sensor_numeric_value(raw_reading)
                 if reading is None:
                     continue
                 unit_value = row.get(columns.get(unit_key, "")) if unit_key else None
+                if unit_value is None or pd.isna(unit_value) or not str(unit_value).strip():
+                    unit_value = embedded_unit
                 if unit_value is None and source == "ACPI":
                     notes_key = columns.get("notes")
                     notes = str(row.get(notes_key, "")) if notes_key else ""
@@ -1211,7 +1309,7 @@ def _sensor_readings(sheets: list[ParsedHardwareSheet]) -> list[dict[str, Any]]:
                             result[threshold] = normalized_threshold
                 readings.append(result)
 
-        profile = profile_hardware_dataframe(dataframe)
+        profile = _profile_sheet(sheet)
         handled_columns = {
             columns[key]
             for key in ("reading", "reading_value", "resource_value")
@@ -1227,21 +1325,77 @@ def _sensor_readings(sheets: list[ParsedHardwareSheet]) -> list[dict[str, Any]]:
         )
         timestamp_key = columns.get("collected_at") or columns.get("timestamp")
         status_key = columns.get("status") or columns.get("health")
+        row_unit_key = columns.get("unit")
         raw_units = {
             unit["source_column"]: unit["source_unit"]
             for unit in profile["unit_mappings"]
         }
-        for sensor in profile["recognized_sensors"]:
-            source_column = sensor["source_column"]
+        sensor_specs = {
+            sensor["source_column"]: (sensor["sensor_id"], sensor["unit"])
+            for sensor in profile["recognized_sensors"]
+        }
+        mapped_power_sensors = {
+            "power_thermal.input_voltage": ("voltage", "V"),
+            "power_thermal.output_voltage": ("voltage", "V"),
+            "power_thermal.output_current": ("current", "A"),
+            "power_thermal.output_power": ("power", "W"),
+            "power_thermal.power_consumption": ("power", "W"),
+            "power_thermal.energy": ("energy", "Wh"),
+            "power_thermal.psu_efficiency": ("psu_efficiency", "%"),
+            "power_thermal.power_factor": ("power_factor", "1"),
+            "power_thermal.temperature": ("temperature", "Cel"),
+            "power_thermal.cpu_temperature": ("cpu_temperature", "Cel"),
+            "power_thermal.gpu_temperature": ("gpu_temperature", "Cel"),
+            "power_thermal.vram_temperature": ("vram_temperature", "Cel"),
+            "power_thermal.vrm_temperature": ("vrm_temperature", "Cel"),
+            "power_thermal.ambient_temperature": ("ambient_temperature", "Cel"),
+            "power_thermal.thermal_trip_point": ("temperature", "Cel"),
+            "power_thermal.humidity": ("humidity", "%"),
+            "power_thermal.fan_speed": ("fan_speed", "rpm"),
+            "power_thermal.pump_speed": ("pump_speed", "rpm"),
+            "power_thermal.power_limit": ("power", "W"),
+        }
+        for source_column, target in profile["column_mapping"].items():
+            sensor_spec = mapped_power_sensors.get(
+                target.removeprefix("attributes.")
+            )
+            if sensor_spec is not None:
+                sensor_specs.setdefault(source_column, sensor_spec)
+        source_standard = next(
+            (
+                standard
+                for marker, standard in (
+                    ("pmbus", "PMBus"),
+                    ("smbus", "SMBus"),
+                    ("i2c", "I2C"),
+                )
+                if marker in _normalize(sheet.name)
+            ),
+            "Unspecified",
+        )
+        for source_column, (sensor_id, sensor_unit) in sensor_specs.items():
             if source_column in handled_columns:
                 continue
             for row_index, row in dataframe.iterrows():
                 raw_reading = row[source_column]
                 if pd.isna(raw_reading):
                     continue
-                reading = _numeric_value(raw_reading)
+                reading, embedded_unit = _sensor_numeric_value(raw_reading)
                 if reading is None:
                     continue
+                row_unit = row.get(row_unit_key) if row_unit_key else None
+                explicit_unit = (
+                    str(row_unit)
+                    if row_unit is not None
+                    and pd.notna(row_unit)
+                    and str(row_unit).strip()
+                    else embedded_unit
+                )
+                raw_unit = (
+                    explicit_unit
+                    or raw_units.get(source_column)
+                    or _unit_suffix_from_column(source_column)
+                )
                 raw_device = row.get(device_key) if device_key else None
                 device = _infer_sensor_device(raw_device) or (
                     str(raw_device) if raw_device is not None and pd.notna(raw_device) else None
@@ -1250,18 +1404,19 @@ def _sensor_readings(sheets: list[ParsedHardwareSheet]) -> list[dict[str, Any]]:
                 status = row.get(status_key) if status_key else None
                 readings.append({
                     "source_sheet": sheet.name,
-                    "source_standard": "Unspecified",
+                    "source_standard": source_standard,
                     "source_row": int(row_index) + 1,
                     "sensor_name": source_column,
-                    "sensor_type": sensor["sensor_id"],
+                    "sensor_type": sensor_id,
                     "reading": reading,
                     "raw_value": raw_reading,
                     "source_column": source_column,
-                    "raw_unit": (
-                        raw_units.get(source_column)
-                        or _unit_suffix_from_column(source_column)
+                    "raw_unit": raw_unit,
+                    "unit": (
+                        normalize_unit_label(raw_unit)
+                        if raw_unit
+                        else sensor_unit
                     ),
-                    "unit": sensor["unit"],
                     "device": device,
                     "owner": None,
                     "health": None,
@@ -2591,6 +2746,352 @@ def _phase_one_test_report(
     }
 
 
+def _analyze_hardware_standards_test_suite(
+    content: bytes,
+    sheets: list[ParsedHardwareSheet],
+) -> dict[str, Any] | None:
+    populated_sheets = [
+        sheet for sheet in sheets
+        if sheet.dataframe is not None and sheet.role != "documentation"
+    ]
+    if not populated_sheets or any(
+        sheet.role not in {"test_metadata", "test_summary"}
+        for sheet in populated_sheets
+    ):
+        return None
+
+    required_columns = {
+        "test_id",
+        "test_area",
+        "standard_or_source",
+        "input_format",
+        "raw_input",
+        "expected_detection",
+        "expected_result",
+    }
+    case_sheets = [
+        sheet for sheet in populated_sheets
+        if sheet.dataframe is not None
+        and required_columns <= {
+            _normalize(column) for column in sheet.dataframe.columns
+        }
+    ]
+    if not case_sheets:
+        return None
+
+    cases: list[dict[str, Any]] = []
+    for sheet in case_sheets:
+        dataframe = sheet.dataframe
+        if dataframe is None:
+            continue
+        columns = {
+            _normalize(column): str(column)
+            for column in dataframe.columns
+        }
+        for row_index, row in dataframe.iterrows():
+            test_id = row[columns["test_id"]]
+            if test_id is None or pd.isna(test_id) or not str(test_id).strip():
+                continue
+
+            def text_value(column: str) -> str:
+                if column not in columns:
+                    return ""
+                value = row[columns[column]]
+                if value is None or pd.isna(value):
+                    return ""
+                return str(value)
+
+            raw_input = text_value("raw_input")
+            cases.append({
+                "test_id": str(test_id).strip(),
+                "test_area": text_value("test_area"),
+                "standard_or_source": text_value("standard_or_source"),
+                "input_format": text_value("input_format"),
+                "raw_input": raw_input,
+                "expected_detection": text_value("expected_detection"),
+                "expected_result": text_value("expected_result"),
+                "validation_focus": text_value("validation_focus"),
+                "difficulty": text_value("difficulty"),
+                "notes": text_value("notes"),
+                "source_sheet": sheet.name,
+                "source_row": int(row_index) + (sheet.header_row or 0) + 2,
+                "execution_status": "not_run",
+            })
+
+    if not cases:
+        return None
+
+    def count_by(field: str) -> dict[str, int]:
+        counts: dict[str, int] = {}
+        for case in cases:
+            value = case[field].strip() or "unspecified"
+            counts[value] = counts.get(value, 0) + 1
+        return dict(sorted(counts.items()))
+
+    source_hash = hashlib.sha256(content).hexdigest()
+    criteria_sheets = [
+        sheet for sheet in populated_sheets
+        if sheet.role == "test_metadata"
+        if sheet.dataframe is not None
+        and _matching_column(sheet.dataframe, "expected_detection") is not None
+        and _matching_column(sheet.dataframe, "raw_input") is None
+    ]
+    criteria_records: list[dict[str, Any]] = []
+    for sheet in criteria_sheets:
+        dataframe = sheet.dataframe
+        if dataframe is None:
+            continue
+        id_column = _matching_column(dataframe, "test_id", "case_id")
+        expected_column = _matching_column(dataframe, "expected_detection")
+        if id_column is None or expected_column is None:
+            continue
+        result_column = _matching_column(dataframe, "expected_result")
+        for _, row in dataframe.iterrows():
+            test_id = row[id_column]
+            expected = row[expected_column]
+            if (
+                test_id is None
+                or pd.isna(test_id)
+                or expected is None
+                or pd.isna(expected)
+                or not str(test_id).strip()
+                or not str(expected).strip()
+            ):
+                continue
+            criteria_records.append({
+                "test_id": str(test_id).strip(),
+                "expected_detection": str(expected),
+                "expected_result": (
+                    str(row[result_column])
+                    if result_column is not None
+                    and pd.notna(row[result_column])
+                    else ""
+                ),
+                "source_sheet": sheet.name,
+            })
+    suite = run_hardware_test_suite(cases, criteria_records)
+    suite["test_area_counts"] = count_by("test_area")
+    suite["input_format_counts"] = count_by("input_format")
+    suite["expected_result_counts"] = count_by("expected_result")
+    suite["note"] = (
+        "Each Raw_Input was run through the universal parser, hardware standard "
+        "detector, and attribute profiler. Expected-vs-actual status and points "
+        "are based on observed parser output; unknown results are not counted as passes."
+    )
+    warnings = [
+        "Workbook contains test fixtures rather than live hardware measurements; "
+        "hardware quality and device health were not assessed.",
+    ]
+    ingestion = {
+        "workbook_read": True,
+        "total_sheets": len(sheets),
+        "sheets_with_data": sum(sheet.row_count > 0 for sheet in sheets),
+        "source_preserved": True,
+        "source_file_sha256": source_hash,
+        "total_data_rows": sum(sheet.row_count for sheet in sheets),
+        "hardware_data_rows": 0,
+        "sheets": [
+            {
+                "name": sheet.name,
+                "role": sheet.role,
+                "schema_key": _schema_key(sheet.dataframe),
+                "detected_standards": sheet.detected_standards,
+                "header_row": (
+                    sheet.header_row + 1
+                    if sheet.header_row is not None
+                    else None
+                ),
+                "record_count": sheet.row_count,
+                "empty_row_count": sheet.empty_row_count,
+                "column_count": sheet.column_count,
+                "source_columns": [
+                    None if value is None or pd.isna(value) else str(value)
+                    for value in sheet.source_headers
+                ],
+                "unknown_fields": [],
+            }
+            for sheet in sheets
+        ],
+    }
+    hardware_standards = detect_hardware_standards(
+        text=[case["raw_input"] for case in cases]
+    )
+    detected_standard_ids = set(suite["detected_standards"])
+    hardware_standards["detected_standards"] = [
+        item
+        for item in hardware_standards["detected_standards"]
+        if item["id"] in detected_standard_ids
+    ]
+    detected_items = {
+        item["id"]: item for item in hardware_standards["detected_standards"]
+    }
+    for standard_id in detected_standard_ids - set(detected_items):
+        profile_detection = detect_hardware_standards(text=standard_id)
+        detected_items.update({
+            item["id"]: item
+            for item in profile_detection["detected_standards"]
+            if item["id"] == standard_id
+        })
+    hardware_standards["detected_standards"] = sorted(
+        detected_items.values(),
+        key=lambda item: item["id"],
+    )
+    hardware_standards["detected_ids"] = sorted(detected_standard_ids)
+    quality = {
+        "quality_score": None,
+        "quality_status": "not_assessed",
+        "scoring_basis": "not_applicable_test_fixture",
+        "quality_score_scope": "no_hardware_measurements",
+        "total_rows": 0,
+        "data_rows": 0,
+        "valid_rows": 0,
+        "invalid_rows": 0,
+        "empty_rows": 0,
+        "duplicate_rows": 0,
+        "missing_values": {},
+        "invalid_values": {},
+        "negative_values": {},
+        "missing_columns": [],
+        "warnings": warnings,
+    }
+    workbook_analysis = {
+        "analysis_type": "hardware_standards_test_suite",
+        "categories": {},
+        "smbios_structures": [],
+        "sensor_readings": [],
+        "sheet_profiles": [],
+        "test_suite": suite,
+        "raw_values_preserved": True,
+    }
+    raw_columns = sorted({
+        column
+        for case in suite["cases"]
+        for column in case.get("actual", {}).get("source_columns", [])
+    })
+    column_mapping = {
+        source: target
+        for case in suite["cases"]
+        for source, target in case.get("actual", {}).get("column_mapping", {}).items()
+    }
+    detected_domains = sorted({
+        domain
+        for case in suite["cases"]
+        for domain in case.get("actual", {}).get("detected_domains", [])
+    })
+    return {
+        "analysis_type": "hardware_standards_test_suite",
+        "title": "Bộ ca kiểm thử tiêu chuẩn HardwareAI",
+        "summary": (
+            f"Đã thực thi {suite['executed_count']}/{suite['test_case_count']} "
+            f"ca kiểm thử, đạt {suite['score']['earned_points']}/"
+            f"{suite['score']['max_points']} điểm "
+            f"({suite['score']['percentage'] or 0}%). Đây là fixture kiểm thử, "
+            "không phải số đo thiết bị."
+        ),
+        "kpis": [],
+        "insights": [
+            (
+                "Kết quả đối chiếu Expected vs Actual: "
+                f"{suite['accuracy']['correct_cases']}/"
+                f"{suite['accuracy']['evaluated_cases']} ca đúng kỳ vọng."
+            ),
+            "Điểm /240 phản ánh riêng 5 tiêu chí cho mỗi ca; UNKNOWN không được tính là đạt.",
+        ],
+        "warnings": warnings,
+        "recommendations": [
+            "Tải lên báo cáo phần cứng hoặc telemetry thực tế để đánh giá trạng thái thiết bị.",
+        ],
+        "product_performance": [],
+        "model_performance": [],
+        "component_performance": [],
+        "supplier_performance": [],
+        "batch_performance": [],
+        "defect_type_analysis": [],
+        "daily_production": [],
+        "data_scope": {
+            "has_product_data": False,
+            "has_model_data": False,
+            "has_component_data": False,
+            "has_supplier_data": False,
+            "has_batch_data": False,
+            "has_defect_type_data": False,
+            "has_quality_status_data": False,
+            "has_defect_data": False,
+            "has_downtime_data": False,
+            "has_date_data": False,
+        },
+        "data_quality": quality,
+        "data_processing": {
+            "rows_after_deduplication": 0,
+            "rows_used_for_kpi": 0,
+            "invalid_metric_rows_excluded": 0,
+            "invalid_metric_rows_excluded_by_metric": {},
+        },
+        "anomaly_analysis": {"status": "insufficient_data", "findings": {}},
+        "ai_analysis": {
+            "executive_summary": {"summary": "Workbook test-fixture.", "key_observations": []},
+            "production_analysis": {"summary": "", "key_observations": []},
+            "quality_analysis": {"summary": "", "key_observations": []},
+            "component_analysis": {"summary": "", "key_observations": []},
+            "supplier_analysis": {"summary": "", "key_observations": []},
+            "batch_analysis": {"summary": "", "key_observations": []},
+            "downtime_analysis": {"summary": "", "key_observations": []},
+            "risk_areas": [],
+            "recommended_actions": [],
+        },
+        "ai_status": "not_requested",
+        "dataset_classification": {
+            "analysis_type": "hardware_standards_test_suite",
+            "domain": "hardware_test_fixtures",
+            "domains": detected_domains,
+            "recognized_fields": suite["recognized_fields"],
+            "analyses": {},
+        },
+        "hardware_standards": hardware_standards,
+        "hardware_profile": {
+            "schema_version": "1.0.0",
+            "raw_columns": raw_columns,
+            "column_mapping": column_mapping,
+            "unknown_fields": [],
+            "hardware_categories": detected_domains,
+            "recognized_sensors": [],
+            "unit_mappings": [],
+            "row_count": suite["executed_count"],
+            "raw_values_preserved": True,
+        },
+        "connectivity_analysis": {
+            "status": "insufficient_data",
+            "devices": [],
+        },
+        "cross_sheet_relationships": {
+            "status": "analyzed" if suite["relationships"] else "insufficient_data",
+            "relationship_count": len(suite["relationships"]),
+            "relationships": suite["relationships"],
+        },
+        "connectivity_time_series": {
+            "status": "insufficient_data",
+            "series_count": 0,
+            "point_count": 0,
+        },
+        "ingestion": ingestion,
+        "hardware_workbook_analysis": workbook_analysis,
+        "standards_detection": {
+            "detected": bool(hardware_standards["detected_ids"]),
+            "detected_ids": hardware_standards["detected_ids"],
+            "detected_standards": hardware_standards["detected_standards"],
+        },
+        "classification": {
+            "physical_hardware": [],
+            "firmware": [],
+            "bus_connectivity": [],
+            "hardware_interfaces": [],
+            "monitoring_protocols": [],
+            "monitoring_sensors": [],
+        },
+        "unknown_fields": {"preserved": True, "fields": [], "by_sheet": {}},
+    }
+
+
 def analyze_hardware_workbook(
     filename: str,
     content: bytes,
@@ -2607,6 +3108,13 @@ def analyze_hardware_workbook(
             structural_only=True,
         )
         sheet.role = _sheet_role(sheet.name, sheet.dataframe, standards)
+
+    test_suite_result = _analyze_hardware_standards_test_suite(
+        content,
+        sheets,
+    )
+    if test_suite_result is not None:
+        return test_suite_result
 
     data_sheets = [
         sheet for sheet in sheets
@@ -2635,10 +3143,43 @@ def analyze_hardware_workbook(
             item["evidence"].extend(standard.get("evidence", []))
 
     detected_ids = set(standard_map)
+    power_thermal_measurement_fields = {
+        "attributes.power_thermal.input_voltage",
+        "attributes.power_thermal.output_voltage",
+        "attributes.power_thermal.output_current",
+        "attributes.power_thermal.output_power",
+        "attributes.power_thermal.power_consumption",
+        "attributes.power_thermal.energy",
+        "attributes.power_thermal.psu_efficiency",
+        "attributes.power_thermal.power_factor",
+        "attributes.power_thermal.temperature",
+        "attributes.power_thermal.cpu_temperature",
+        "attributes.power_thermal.gpu_temperature",
+        "attributes.power_thermal.vram_temperature",
+        "attributes.power_thermal.vrm_temperature",
+        "attributes.power_thermal.ambient_temperature",
+        "attributes.power_thermal.thermal_trip_point",
+        "attributes.power_thermal.humidity",
+        "attributes.power_thermal.fan_speed",
+        "attributes.power_thermal.pump_speed",
+        "attributes.power_thermal.power_limit",
+        "attributes.power_thermal.thermal_throttling",
+    }
+    has_power_thermal_measurements = any(
+        target in power_thermal_measurement_fields
+        and source in sheet.dataframe.columns
+        and sheet.dataframe[source].notna().any()
+        for sheet in data_sheets
+        if sheet.dataframe is not None
+        for source, target in _profile_sheet(sheet)["column_mapping"].items()
+    )
+    has_power_thermal_domain = bool(
+        detected_ids & _POWER_THERMAL_ANALYSIS_STANDARD_IDS
+    ) or has_power_thermal_measurements
     hardware_signals = {
         "SMBIOS", "DMI", "UEFI", "ACPI", "CIM", "REDFISH", "IPMI", "UEFI_PI"
-    } | _BUS_CONNECTIVITY_STANDARD_IDS | _CPU_PROCESSOR_STANDARD_IDS | _GPU_GRAPHICS_STANDARD_IDS | _MEMORY_STANDARD_IDS
-    if not detected_ids.intersection(hardware_signals):
+    } | _BUS_CONNECTIVITY_STANDARD_IDS | _CPU_PROCESSOR_STANDARD_IDS | _GPU_GRAPHICS_STANDARD_IDS | _MEMORY_STANDARD_IDS | _STORAGE_RELIABILITY_STANDARD_IDS | _POWER_THERMAL_STANDARD_IDS
+    if not detected_ids.intersection(hardware_signals) and not has_power_thermal_measurements:
         return None
 
     categories = _classify_hardware_domains(sheets)
@@ -2665,6 +3206,8 @@ def analyze_hardware_workbook(
     cpu_validation = validate_cpu_processor_data(connectivity_sheets)
     gpu_validation = validate_gpu_graphics_data(connectivity_sheets)
     memory_validation = validate_memory_data(connectivity_sheets)
+    storage_validation = validate_storage_reliability_data(connectivity_sheets)
+    power_thermal_validation = validate_power_thermal_data(connectivity_sheets)
     unknown_by_sheet = {
         item["source_sheet"]: [
             field["source_column"] for field in item["unknown_fields"]
@@ -2688,6 +3231,95 @@ def analyze_hardware_workbook(
         "PCI": (
             {"attributes.pci.bdf", "attributes.pci_vendor_id"},
             1,
+        ),
+        "ACPI_THERMAL": (
+            {
+                "attributes.power_thermal.thermal_zone",
+                "attributes.power_thermal.thermal_trip_point",
+                "attributes.power_thermal.temperature",
+            },
+            2,
+        ),
+        "IPMI_SENSOR_DATA": (
+            {
+                "attributes.sensor.reading_unit",
+                "attributes.ipmi.sensor_number",
+                "attributes.sensor.type",
+                "attributes.sensor_value",
+            },
+            2,
+        ),
+        "REDFISH_THERMAL": (
+            {
+                "attributes.redfish.resource_uri",
+                "attributes.sensor.type",
+                "attributes.sensor.reading_unit",
+                "attributes.sensor_value",
+            },
+            2,
+        ),
+        "PMBUS": (
+            {
+                "attributes.power_thermal.pmbus.command",
+                "attributes.power_thermal.output_voltage",
+                "attributes.power_thermal.output_current",
+                "attributes.power_thermal.output_power",
+            },
+            2,
+        ),
+        "SMBUS": (
+            {
+                "attributes.power_thermal.smbus.address",
+                "attributes.power_thermal.smbus.command",
+            },
+            1,
+        ),
+        "I2C": (
+            {
+                "attributes.power_thermal.i2c.address",
+                "attributes.power_thermal.i2c.register",
+                "attributes.power_thermal.i2c.bus_speed",
+            },
+            2,
+        ),
+        "IEC_62368_1": (
+            {
+                "attributes.power_thermal.safety_standard",
+                "attributes.power_thermal.safety_class",
+                "attributes.power_thermal.certification_reference",
+            },
+            2,
+        ),
+        "80_PLUS": (
+            {
+                "attributes.power_thermal.psu_efficiency",
+                "attributes.power_thermal.efficiency_tier",
+                "attributes.power_thermal.certification_reference",
+            },
+            2,
+        ),
+        "ATX": (
+            {
+                "attributes.power_thermal.atx_version",
+                "attributes.power_thermal.output_voltage",
+                "attributes.power_thermal.gpu_power_connector",
+            },
+            1,
+        ),
+        "ATX12VO": (
+            {
+                "attributes.power_thermal.atx12vo",
+                "attributes.power_thermal.output_voltage",
+            },
+            1,
+        ),
+        "ATX3": (
+            {
+                "attributes.power_thermal.atx_version",
+                "attributes.power_thermal.power_excursion",
+                "attributes.power_thermal.gpu_power_connector",
+            },
+            2,
         ),
         "PCIE": (
             {
@@ -2984,6 +3616,66 @@ def analyze_hardware_workbook(
             {"attributes.memory.expo_profile", "attributes.memory.data_rate"},
             1,
         ),
+        "NVME_BASE": (
+            {
+                "attributes.nvme.controller_id",
+                "attributes.nvme.namespace_id",
+                "attributes.nvme.version",
+                "attributes.nvme.serial_number",
+                "attributes.nvme.model",
+            },
+            2,
+        ),
+        "NVME_NVM_COMMAND_SET": (
+            {
+                "attributes.nvme.command_set",
+                "attributes.nvme.command_opcode",
+                "attributes.nvme.command_name",
+            },
+            1,
+        ),
+        "ATA_ACS": (
+            {"attributes.ata.version", "attributes.ata.command_set"},
+            1,
+        ),
+        "SCSI": (
+            {
+                "attributes.scsi.peripheral_device_type",
+                "attributes.scsi.logical_unit",
+                "attributes.scsi.sense_data",
+            },
+            1,
+        ),
+        "SMART": (
+            {
+                "attributes.storage.smart_attributes",
+                "attributes.storage.power_on_hours",
+                "attributes.storage.power_cycles",
+                "attributes.storage.percentage_used",
+                "attributes.storage.available_spare",
+                "attributes.storage.media_errors",
+                "attributes.storage.unsafe_shutdowns",
+                "attributes.storage.reallocated_sectors",
+                "attributes.storage.pending_sectors",
+            },
+            2,
+        ),
+        "SFF": (
+            {
+                "attributes.sff.form_factor",
+                "attributes.sff.connector",
+                "attributes.sff.enclosure",
+            },
+            2,
+        ),
+        "SNIA": ({"attributes.snia.term"}, 1),
+        "JEDEC_SSD_ENDURANCE": (
+            {
+                "attributes.storage.tbw",
+                "attributes.storage.percentage_used",
+            },
+            1,
+        ),
     }
     deep_checks_by_standard = {}
     for standard_id, (requirements, minimum_count) in deep_requirements.items():
@@ -3072,24 +3764,59 @@ def analyze_hardware_workbook(
     cpu_standard_ids = detected_ids & _CPU_PROCESSOR_STANDARD_IDS
     gpu_standard_ids = detected_ids & _GPU_GRAPHICS_STANDARD_IDS
     memory_standard_ids = detected_ids & _MEMORY_STANDARD_IDS
-    storage_standard_ids = bus_standard_ids & {
-        "PCIE_M2", "SATA", "SAS", "NVME", "SD",
-    }
+    storage_standard_ids = detected_ids & _STORAGE_RELIABILITY_STANDARD_IDS
     has_non_bus_hardware = bool(
         detected_ids
-        & {"SMBIOS", "DMI", "UEFI", "ACPI", "CIM", "REDFISH", "IPMI", "UEFI_PI"}
+        & {
+            "SMBIOS", "DMI", "UEFI", "ACPI", "CIM", "REDFISH", "IPMI",
+            "UEFI_PI",
+        }
+        or has_power_thermal_domain
     )
-    if memory_standard_ids and not bus_standard_ids and not cpu_standard_ids and not gpu_standard_ids:
+    has_firmware_signals = bool(
+        detected_ids
+        & {"SMBIOS", "DMI", "UEFI", "ACPI", "CIM", "UEFI_PI"}
+    )
+    if (
+        storage_standard_ids
+        and not (
+            memory_standard_ids
+            or cpu_standard_ids
+            or gpu_standard_ids
+            or has_non_bus_hardware
+            or (bus_standard_ids - storage_standard_ids)
+        )
+    ):
+        analysis_type = "hardware_storage_reliability"
+        analysis_domains = {"storage", "storage_reliability"}
+        classification_domain = "hardware"
+        domain_names = sorted(analysis_domains)
+    elif (
+        has_power_thermal_domain
+        and not (
+            memory_standard_ids
+            or cpu_standard_ids
+            or gpu_standard_ids
+            or storage_standard_ids
+            or bus_standard_ids
+            or has_firmware_signals
+        )
+    ):
+        analysis_type = "hardware_power_thermal"
+        analysis_domains = {"power", "thermal", "environmental"}
+        classification_domain = "hardware"
+        domain_names = sorted(analysis_domains)
+    elif memory_standard_ids and not bus_standard_ids and not cpu_standard_ids and not gpu_standard_ids and not storage_standard_ids:
         analysis_type = "hardware_ram_memory"
         analysis_domains = {"memory", "ram_memory_architecture"}
         classification_domain = "hardware"
         domain_names = sorted(analysis_domains)
-    elif gpu_standard_ids and not bus_standard_ids and not cpu_standard_ids:
+    elif gpu_standard_ids and not bus_standard_ids and not cpu_standard_ids and not storage_standard_ids:
         analysis_type = "hardware_gpu_graphics"
         analysis_domains = {"gpu", "graphics"}
         classification_domain = "hardware"
         domain_names = sorted(analysis_domains)
-    elif cpu_standard_ids and not bus_standard_ids:
+    elif cpu_standard_ids and not bus_standard_ids and not storage_standard_ids:
         analysis_type = "hardware_cpu_processor"
         analysis_domains = {"cpu", "processor_architecture"}
         classification_domain = "hardware"
@@ -3109,6 +3836,8 @@ def analyze_hardware_workbook(
             analysis_domains.update({"memory", "ram_memory_architecture"})
         if storage_standard_ids:
             analysis_domains.add("storage")
+        if has_power_thermal_domain:
+            analysis_domains.update({"power", "thermal", "environmental"})
         if detected_ids & {"NVME_MI", "ACPI", "CIM"}:
             analysis_domains.add("hardware_interface")
         if has_non_bus_hardware:
@@ -3171,6 +3900,8 @@ def analyze_hardware_workbook(
         "cpu_processor_validation": cpu_validation,
         "gpu_graphics_validation": gpu_validation,
         "memory_validation": memory_validation,
+        "storage_validation": storage_validation,
+        "power_thermal_validation": power_thermal_validation,
         "sheet_profiles": sheet_profiles,
         "raw_values_preserved": True,
     }
@@ -3183,6 +3914,12 @@ def analyze_hardware_workbook(
         if gpu_standard_ids
         else memory_validation
         if memory_standard_ids
+        else storage_validation
+        if storage_standard_ids
+        and storage_validation["quality_score"] is not None
+        else power_thermal_validation
+        if has_power_thermal_domain
+        and power_thermal_validation["quality_score"] is not None
         else domain_validation
     )
     quality["quality_score_scope"] = (
@@ -3195,6 +3932,14 @@ def analyze_hardware_workbook(
         else "memory_validation"
         if memory_standard_ids
         and active_domain_validation["quality_score"] is not None
+        else "storage_reliability_validation"
+        if storage_standard_ids
+        and storage_validation["quality_score"] is not None
+        and active_domain_validation is storage_validation
+        else "power_thermal_validation"
+        if has_power_thermal_domain
+        and power_thermal_validation["quality_score"] is not None
+        and active_domain_validation is power_thermal_validation
         else "hardware_domain_validation"
         if active_domain_validation["quality_score"] is not None
         else "known_typed_field_row_validity"
@@ -3232,9 +3977,14 @@ def analyze_hardware_workbook(
         if active_domain_validation["status"] == "warning":
             quality["quality_status"] = "warning"
             quality["warnings"].append(
-                "Hardware-domain validation found invalid CPU/processor or bus/connectivity values."
+                "Domain validation found invalid hardware, connectivity, storage-reliability, or power/thermal values."
             )
-    elif bus_standard_ids or cpu_standard_ids:
+    elif (
+        bus_standard_ids
+        or cpu_standard_ids
+        or storage_standard_ids
+        or analysis_type == "hardware_power_thermal"
+    ):
         quality["quality_score"] = None
         quality["quality_status"] = "not_assessed"
         quality["warnings"].append(
@@ -3244,6 +3994,8 @@ def analyze_hardware_workbook(
     quality["cpu_processor_validation"] = cpu_validation
     quality["gpu_graphics_validation"] = gpu_validation
     quality["memory_validation"] = memory_validation
+    quality["storage_validation"] = storage_validation
+    quality["power_thermal_validation"] = power_thermal_validation
     unknown_fields = sorted({
         field
         for fields in unknown_by_sheet.values()
@@ -3325,7 +4077,7 @@ def analyze_hardware_workbook(
         if cpu_test_report is not None:
             hardware_workbook_analysis["test_report"] = cpu_test_report
             hardware_workbook_analysis["cpu_test_report"] = cpu_test_report
-    else:
+    elif analysis_type == "system_hardware_firmware":
         phase_one_test_report = _phase_one_test_report(
             sheets,
             sheet_profiles,
@@ -3343,10 +4095,14 @@ def analyze_hardware_workbook(
             if analysis_type == "hardware_connectivity"
             else "Phân tích RAM và kiến trúc bộ nhớ"
             if analysis_type == "hardware_ram_memory"
+            else "Phân tích lưu trữ và độ tin cậy"
+            if analysis_type == "hardware_storage_reliability"
             else "Phân tích GPU và đồ họa"
             if analysis_type == "hardware_gpu_graphics"
             else "Phân tích CPU và kiến trúc bộ xử lý"
             if analysis_type == "hardware_cpu_processor"
+            else "Phân tích nguồn, nhiệt và môi trường"
+            if analysis_type == "hardware_power_thermal"
             else "Phân tích phần cứng hệ thống và firmware"
         ),
         "summary": (
@@ -3415,6 +4171,7 @@ def analyze_hardware_workbook(
         "cpu_processor_validation": cpu_validation,
         "gpu_graphics_validation": gpu_validation,
         "memory_validation": memory_validation,
+        "storage_validation": storage_validation,
         "ingestion": ingestion,
         "hardware_workbook_analysis": hardware_workbook_analysis,
         "standards_detection": _standards_detection_report(

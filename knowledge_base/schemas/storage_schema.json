@@ -6,10 +6,25 @@
     "manufacturer": {"type": ["string", "null"]},
     "model": {"type": ["string", "null"]},
     "device_type": {"type": ["string", "null"]},
-    "capacity": {"type": ["number", "null"], "minimum": 0},
+    "capacity": {"type": ["number", "string", "null"], "minimum": 0},
     "capacity_unit": {"type": ["string", "null"]},
     "interface": {"type": ["string", "null"]},
-    "health_status": {"type": ["string", "null"]}
+    "health_status": {"type": ["string", "null"]},
+    "smart_attributes": {"type": ["array", "object", "string", "null"]},
+    "power_on_hours": {"type": ["number", "string", "null"], "minimum": 0},
+    "power_cycles": {"type": ["number", "string", "null"], "minimum": 0},
+    "host_reads": {"type": ["number", "string", "null"], "minimum": 0},
+    "host_writes": {"type": ["number", "string", "null"], "minimum": 0},
+    "percentage_used": {"type": ["number", "string", "null"], "minimum": 0},
+    "available_spare": {"type": ["number", "string", "null"], "minimum": 0, "maximum": 100},
+    "media_errors": {"type": ["number", "string", "null"], "minimum": 0},
+    "unsafe_shutdowns": {"type": ["number", "string", "null"], "minimum": 0},
+    "reallocated_sectors": {"type": ["number", "string", "null"], "minimum": 0},
+    "pending_sectors": {"type": ["number", "string", "null"], "minimum": 0},
+    "tbw": {"type": ["number", "string", "null"], "minimum": 0},
+    "iops": {"type": ["number", "string", "null"], "minimum": 0},
+    "read_latency": {"type": ["number", "string", "null"], "minimum": 0},
+    "write_latency": {"type": ["number", "string", "null"], "minimum": 0}
   },
   "additionalProperties": true
 }

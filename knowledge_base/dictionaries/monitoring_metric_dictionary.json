@@ -1,0 +1,85 @@
+{
+  "version": "1.1.0",
+  "semantic_conventions": {
+    "standard_id": "OTEL_HARDWARE",
+    "maturity": "development",
+    "version_policy": "Preserve schema_url and source metric name; do not assume semantic conventions are stable."
+  },
+  "metrics": [
+    {
+      "canonical_metric": "cpu.utilization",
+      "aliases": ["hw.cpu.utilization", "hw_cpu_utilization", "system.cpu.utilization", "system_cpu_utilization", "cpu.utilization", "cpu utilization", "cpu usage", "processor utilization", "% processor time"],
+      "attribute": "attributes.cpu.utilization"
+    },
+    {
+      "canonical_metric": "gpu.utilization",
+      "aliases": ["hw.gpu.utilization", "hw_gpu_utilization", "gpu.utilization", "gpu utilization", "gpu usage"],
+      "attribute": "attributes.gpu.utilization"
+    },
+    {
+      "canonical_metric": "memory.usage",
+      "aliases": ["hw.memory.usage", "hw_memory_usage", "memory.usage", "memory usage", "used memory"],
+      "attribute": "attributes.memory.usage"
+    },
+    {
+      "canonical_metric": "memory.limit",
+      "aliases": ["hw.memory.limit", "hw_memory_limit", "memory.limit", "memory limit", "total memory"],
+      "attribute": "attributes.memory.limit"
+    },
+    {
+      "canonical_metric": "disk.io",
+      "aliases": ["hw.disk.io", "disk io", "disk read bytes", "disk write bytes", "read bytes", "write bytes"],
+      "attribute": "attributes.storage.io"
+    },
+    {
+      "canonical_metric": "network.io",
+      "aliases": ["hw.network.io", "network io", "network receive bytes", "network transmit bytes", "bytes received", "bytes sent"],
+      "attribute": "attributes.network.io"
+    },
+    {
+      "canonical_metric": "fan.speed",
+      "aliases": ["hw.fan.speed", "fan speed", "fan rpm", "fan1 input"],
+      "attribute": "attributes.power_thermal.fan_speed"
+    },
+    {
+      "canonical_metric": "power_supply.usage",
+      "aliases": ["hw.power_supply.usage", "power supply usage", "psu power", "output power", "power consumption", "power draw"],
+      "attribute": "attributes.power_thermal.power_consumption"
+    },
+    {
+      "canonical_metric": "temperature",
+      "aliases": ["hw.temperature", "temperature", "temp", "cpu temperature", "cpu package temperature", "cpu package temp", "gpu temperature", "ambient temperature"],
+      "attribute": "attributes.power_thermal.temperature"
+    },
+    {
+      "canonical_metric": "voltage",
+      "aliases": ["hw.voltage", "voltage", "cpu core voltage", "cpu core vcore", "input voltage", "output voltage", "in1 input"],
+      "attribute": "attributes.power_thermal.output_voltage"
+    },
+    {
+      "canonical_metric": "current",
+      "aliases": ["hw.current", "current", "current draw", "curr1 input"],
+      "attribute": "attributes.power_thermal.output_current"
+    },
+    {
+      "canonical_metric": "energy",
+      "aliases": ["hw.energy", "energy", "energy consumption", "energy used"],
+      "attribute": "attributes.power_thermal.energy"
+    },
+    {
+      "canonical_metric": "power_supply.efficiency",
+      "aliases": ["hw.power_supply.efficiency", "psu efficiency", "power supply efficiency", "80 plus efficiency"],
+      "attribute": "attributes.power_thermal.psu_efficiency"
+    },
+    {
+      "canonical_metric": "memory.used",
+      "aliases": ["gpu memory used", "memory used", "vram used", "video memory used"],
+      "attribute": "attributes.memory.usage"
+    },
+    {
+      "canonical_metric": "memory.clock",
+      "aliases": ["memory clock", "dram clock", "memory frequency"],
+      "attribute": "attributes.memory.frequency"
+    }
+  ]
+}

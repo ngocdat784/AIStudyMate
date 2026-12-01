@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aistudymate.local/schemas/telemetry-record-1.0.json",
+  "title": "Normalized hardware telemetry record",
+  "type": "object",
+  "required": [
+    "source_filename",
+    "source_profile",
+    "source_table",
+    "source_row",
+    "metric_name_raw",
+    "canonical_metric",
+    "value_raw",
+    "unit_raw",
+    "timestamp_raw",
+    "metric_type",
+    "temporality",
+    "attributes"
+  ],
+  "properties": {
+    "source_filename": {"type": "string", "minLength": 1},
+    "source_profile": {"type": "string", "minLength": 1},
+    "source_table": {"type": "integer", "minimum": 1},
+    "source_row": {"type": "integer", "minimum": 1},
+    "metric_name_raw": {"type": "string", "minLength": 1},
+    "canonical_metric": {"type": ["string", "null"]},
+    "canonical_attribute": {"type": ["string", "null"]},
+    "value_raw": {},
+    "numeric_value": {"type": ["number", "null"]},
+    "unit_raw": {"type": ["string", "null"]},
+    "unit_normalized": {"type": ["string", "null"]},
+    "unit_compatibility": {"enum": ["compatible", "incompatible", "unknown"]},
+    "timestamp_raw": {"type": ["string", "number", "null"]},
+    "start_timestamp_raw": {"type": ["string", "number", "null"]},
+    "metric_type": {
+      "enum": ["gauge", "counter", "sum", "histogram", "exponential_histogram", "summary", "unknown"]
+    },
+    "temporality": {"enum": ["delta", "cumulative", "unspecified"]},
+    "monotonic": {"type": ["boolean", "null"]},
+    "attributes": {"type": "object"},
+    "resource_attributes": {"type": "object"},
+    "scope_name": {"type": ["string", "null"]},
+    "scope_version": {"type": ["string", "null"]},
+    "schema_url": {"type": ["string", "null"]},
+    "raw_source_line": {"type": ["string", "null"]},
+    "raw_data_point": {"type": ["object", "null"]}
+  },
+  "additionalProperties": true
+}

@@ -1,5 +1,5 @@
 {
-  "version": "1.5.0",
+  "version": "1.7.0",
   "fields": {
     "Date": ["date", "production date", "work date", "inspection date", "manufacturing date", "ngày", "ngày sản xuất", "ngày kiểm tra"],
     "Product": ["product", "product name", "product code", "sản phẩm"],
@@ -30,6 +30,69 @@
     "attributes.memory_type": ["memory type", "Memory Type", "RAM Type", "DRAM Type", "memory technology"],
     "attributes.storage_model": ["storage model", "disk model", "drive model", "device model", "SATA device model"],
     "attributes.storage_capacity": ["storage capacity", "disk capacity", "drive capacity", "disk size"],
+    "attributes.storage.smart_attributes": ["SMART attributes", "SMART attribute table", "SMART data", "SMART log attributes"],
+    "attributes.storage.power_on_hours": ["power on hours", "power-on hours", "power on hour count", "POH"],
+    "attributes.storage.power_cycles": ["power cycles", "power cycle count", "power cycle counter"],
+    "attributes.storage.host_reads": ["host reads", "total host reads", "host read bytes"],
+    "attributes.storage.host_writes": ["host writes", "total host writes", "host write bytes"],
+    "attributes.storage.percentage_used": ["percentage used", "percent used", "percentage used endurance", "life used"],
+    "attributes.storage.available_spare": ["available spare", "available spare percentage"],
+    "attributes.storage.media_errors": ["media errors", "media error count", "uncorrectable media errors"],
+    "attributes.storage.unsafe_shutdowns": ["unsafe shutdowns", "unsafe shutdown count", "unsafe shutdowns count"],
+    "attributes.storage.reallocated_sectors": ["reallocated sectors", "reallocated sector count"],
+    "attributes.storage.pending_sectors": ["pending sectors", "current pending sector count"],
+    "attributes.storage.tbw": ["TBW", "terabytes written", "total bytes written (TB)"],
+    "attributes.storage.iops": ["IOPS", "input output operations per second"],
+    "attributes.storage.read_latency": ["read latency", "read latency (ns)", "read latency (us)", "read latency (µs)", "read latency (ms)", "read latency (s)"],
+    "attributes.storage.write_latency": ["write latency", "write latency (ns)", "write latency (us)", "write latency (µs)", "write latency (ms)", "write latency (s)"],
+    "attributes.nvme.command_set": ["NVMe command set", "NVM command set"],
+    "attributes.nvme.command_opcode": ["NVMe command opcode", "NVM command opcode"],
+    "attributes.nvme.command_name": ["NVMe command", "NVM command", "NVMe command name"],
+    "attributes.ata.version": ["ATA version", "ACS version"],
+    "attributes.ata.command_set": ["ATA command set", "ACS command set"],
+    "attributes.scsi.peripheral_device_type": ["SCSI peripheral device type", "peripheral device type"],
+    "attributes.scsi.logical_unit": ["SCSI logical unit", "logical unit number", "LUN"],
+    "attributes.scsi.sense_data": ["SCSI sense data", "sense key", "sense code"],
+    "attributes.sff.form_factor": ["SFF form factor", "storage form factor"],
+    "attributes.sff.connector": ["SFF connector", "storage connector"],
+    "attributes.sff.enclosure": ["SFF enclosure", "storage enclosure"],
+    "attributes.snia.term": ["SNIA term", "SNIA dictionary term", "storage terminology"],
+    "attributes.power_thermal.input_voltage": ["input voltage", "PSU input voltage", "input voltage (V)", "input voltage (mV)"],
+    "attributes.power_thermal.output_voltage": ["output voltage", "PSU output voltage", "output voltage (V)", "output voltage (mV)", "12V rail voltage", "5V rail voltage", "3.3V rail voltage"],
+    "attributes.power_thermal.output_current": ["output current", "PSU current", "output current (A)", "output current (mA)"],
+    "attributes.power_thermal.output_power": ["output power", "PSU output power", "output power (W)", "output power (mW)"],
+    "attributes.power_thermal.temperature": ["thermal temperature", "power thermal temperature"],
+    "attributes.power_thermal.energy": ["energy consumption", "energy used", "energy (Wh)", "energy (kWh)", "energy (J)"],
+    "attributes.power_thermal.power_consumption": ["power consumption", "system power consumption", "power draw", "power consumption (W)", "power consumption (mW)"],
+    "attributes.power_thermal.psu_efficiency": ["PSU efficiency", "power supply efficiency", "80 PLUS efficiency"],
+    "attributes.power_thermal.power_factor": ["power factor", "PSU power factor", "power factor (PF)"],
+    "attributes.power_thermal.vram_temperature": ["VRAM temperature", "video memory temperature"],
+    "attributes.power_thermal.vrm_temperature": ["VRM temperature", "voltage regulator temperature", "MOSFET temperature"],
+    "attributes.power_thermal.ambient_temperature": ["ambient temperature", "ambient temp", "room temperature", "inlet temperature"],
+    "attributes.power_thermal.humidity": ["humidity", "relative humidity", "ambient humidity"],
+    "attributes.power_thermal.fan_speed": ["PSU fan speed", "fan speed (rpm)", "fan speed rpm"],
+    "attributes.power_thermal.pump_speed": ["pump speed", "pump speed (rpm)", "pump rpm"],
+    "attributes.power_thermal.thermal_throttling": ["thermal throttling", "thermal throttle", "throttling status"],
+    "attributes.power_thermal.power_limit": ["PSU power limit", "platform power limit", "system power limit"],
+    "attributes.power_thermal.power_state": ["system power state", "PSU state"],
+    "attributes.power_thermal.pmbus.command": ["PMBus command", "PMBus command code"],
+    "attributes.power_thermal.smbus.address": ["SMBus address", "SMBus device address"],
+    "attributes.power_thermal.smbus.command": ["SMBus command"],
+    "attributes.power_thermal.smbus.protocol": ["SMBus protocol"],
+    "attributes.power_thermal.i2c.address": ["I2C address", "I2C device address"],
+    "attributes.power_thermal.i2c.register": ["I2C register", "I2C register address"],
+    "attributes.power_thermal.i2c.bus_speed": ["I2C bus speed", "I2C clock frequency"],
+    "attributes.power_thermal.thermal_zone": ["ACPI thermal zone", "thermal zone"],
+    "attributes.power_thermal.thermal_trip_point": ["thermal trip point", "critical trip point", "passive trip point"],
+    "attributes.power_thermal.safety_standard": ["safety standard", "product safety standard"],
+    "attributes.power_thermal.safety_class": ["safety class", "electrical safety class"],
+    "attributes.power_thermal.energy_source_class": ["energy source class", "ES class"],
+    "attributes.power_thermal.certification_reference": ["certification reference", "certification ID"],
+    "attributes.power_thermal.efficiency_tier": ["80 PLUS tier", "80 PLUS level", "efficiency tier"],
+    "attributes.power_thermal.atx_version": ["ATX version", "ATX specification version"],
+    "attributes.power_thermal.atx12vo": ["ATX12VO", "ATX 12VO"],
+    "attributes.power_thermal.power_excursion": ["power excursion", "excursion capability"],
+    "attributes.power_thermal.gpu_power_connector": ["GPU power connector", "12V-2x6", "12VHPWR"],
     "attributes.sensor_name": ["sensor name", "sensor", "sensor label"],
     "attributes.sensor_value": ["sensor value", "sensor reading", "reading value", "current reading", "reading"],
     "attributes.device_status": ["device status", "hardware status", "health status"],
@@ -206,5 +269,19 @@
     ,"attributes.memory.spd_profile": ["SPD Profile", "SPD", "Serial Presence Detect"]
     ,"attributes.memory.xmp_profile": ["XMP Profile", "Intel XMP"]
     ,"attributes.memory.expo_profile": ["EXPO Profile", "AMD EXPO"]
+    ,"attributes.cpu.utilization": ["CPU Utilization", "CPU Usage", "Processor Utilization", "Processor Usage", "system.cpu.utilization", "hw.cpu.utilization"]
+    ,"attributes.memory.usage": ["Memory Usage", "Memory Used", "Used Memory", "hw.memory.usage"]
+    ,"attributes.memory.limit": ["Memory Limit", "hw.memory.limit"]
+    ,"attributes.storage.io": ["hw.disk.io", "Disk I/O", "Disk Read Bytes", "Disk Write Bytes"]
+    ,"attributes.network.io": ["hw.network.io", "Network I/O", "Network Receive Bytes", "Network Transmit Bytes"]
+    ,"attributes.telemetry.metric_name": ["Metric Name"]
+    ,"attributes.telemetry.metric_type": ["Metric Type", "Instrument Type"]
+    ,"attributes.telemetry.temporality": ["Temporality", "Aggregation Temporality"]
+    ,"attributes.telemetry.monotonic": ["Monotonic", "Is Monotonic"]
+    ,"attributes.telemetry.attributes": ["Metric Attributes", "Labels", "Label Set"]
+    ,"attributes.telemetry.resource_attributes": ["Resource Attributes", "Resource Labels"]
+    ,"attributes.telemetry.scope_name": ["Scope Name", "Instrumentation Scope", "Instrumentation Scope Name"]
+    ,"attributes.telemetry.scope_version": ["Scope Version", "Instrumentation Scope Version"]
+    ,"attributes.telemetry.schema_url": ["Schema URL", "Semantic Convention Schema URL"]
   }
 }

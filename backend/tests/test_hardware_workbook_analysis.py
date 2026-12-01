@@ -8,6 +8,7 @@ from app.services.hardware_connectivity_analysis import analyze_connectivity_tim
 from app.services.hardware_domain_validation import (
     validate_bus_connectivity_data,
     validate_memory_data,
+    validate_power_thermal_data,
 )
 from app.services.hardware_workbook_analysis import analyze_hardware_workbook
 
@@ -300,6 +301,27 @@ def _memory_workbook() -> bytes:
     return output.getvalue()
 
 
+def _storage_reliability_workbook() -> bytes:
+    workbook = Workbook()
+    worksheet = workbook.active
+    worksheet.title = "Storage_Reliability"
+    worksheet.append([
+        "SMART Attributes", "Power On Hours", "Power Cycles",
+        "Host Reads", "Host Writes", "Percentage Used", "Available Spare",
+        "Media Errors", "Unsafe Shutdowns", "Reallocated Sectors",
+        "Pending Sectors", "TBW", "IOPS", "Read Latency (ms)",
+        "Write Latency (ms)", "NVMe Command Set", "NVMe Command Opcode",
+    ])
+    worksheet.append([
+        '[{"id": 9, "name": "Power_On_Hours"}]', 1200, 45, "1.2 TB",
+        "0.8 TB", 105, 101, 0, 2, 0, -1, 12.5, 50000, 0.4, 0.6,
+        "NVM", "0x02",
+    ])
+    output = io.BytesIO()
+    workbook.save(output)
+    return output.getvalue()
+
+
 def _lane_width_workbook() -> bytes:
     workbook = Workbook()
     worksheet = workbook.active
@@ -323,6 +345,108 @@ def _lane_width_workbook() -> bytes:
 
 
 class HardwareWorkbookAnalysisTests(unittest.TestCase):
+    def test_power_thermal_validator_counts_bad_values_and_rows_separately(self):
+        dataframe = pd.DataFrame({
+            "Humidity": [45, 101, 55],
+            "Fan Speed": [1200, -1, 0],
+            "Power Factor": [0.95, 1.2, 0.8],
+        })
+        result = validate_power_thermal_data([
+            (
+                "Power_Thermal",
+                dataframe,
+                {
+                    "Humidity": "attributes.power_thermal.humidity",
+                    "Fan Speed": "attributes.power_thermal.fan_speed",
+                    "Power Factor": "attributes.power_thermal.power_factor",
+                },
+            )
+        ])
+
+        self.assertEqual(result["invalid_values_count"], 3)
+        self.assertEqual(result["invalid_rows_count"], 1)
+        self.assertEqual(result["invalid_rows_by_sheet"]["Power_Thermal"], [2])
+        self.assertEqual(result["invalid_fields_by_sheet"]["Power_Thermal"], {
+            "Humidity": 1,
+            "Fan Speed": 1,
+            "Power Factor": 1,
+        })
+
+    def test_power_thermal_validator_checks_row_units_without_conversion(self):
+        result = validate_power_thermal_data([
+            (
+                "Thermal",
+                pd.DataFrame({
+                    "Temperature": ["-10 C", 41, "42 C"],
+                    "Unit": ["Celsius", "mV", "F"],
+                }),
+                {"Temperature": "attributes.power_thermal.temperature"},
+            )
+        ])
+
+        self.assertEqual(result["invalid_values_count"], 2)
+        self.assertEqual(result["invalid_rows_by_sheet"]["Thermal"], [2, 3])
+
+    def test_power_thermal_workbook_preserves_values_and_classifies_sensors(self):
+        workbook = Workbook()
+        worksheet = workbook.active
+        worksheet.title = "PMBus_Telemetry"
+        worksheet.append([
+            "PMBus Command", "Output Voltage", "Output Current",
+            "Output Power", "Fan Speed", "Collected At",
+        ])
+        worksheet.append([
+            "READ_VOUT", "12 V", "4 A", "48 W", "1200 RPM",
+            "2026-03-01T10:00:00+07:00",
+        ])
+        worksheet.append([
+            "READ_VOUT", "12.1 V", "4.1 A", "49.6 W", "1250 RPM",
+            "2026-03-01T10:01:00+07:00",
+        ])
+        output = io.BytesIO()
+        workbook.save(output)
+
+        result = analyze_hardware_workbook(
+            "Power_Thermal_Test.xlsx",
+            output.getvalue(),
+        )
+
+        self.assertIsNotNone(result)
+        assert result is not None
+        analysis = result["hardware_workbook_analysis"]
+        self.assertEqual(result["analysis_type"], "hardware_power_thermal")
+        self.assertIn("PMBUS", result["hardware_standards"]["detected_ids"])
+        self.assertEqual(
+            analysis["sheet_profiles"][0]["column_mapping"]["Output Voltage"],
+            "attributes.power_thermal.output_voltage",
+        )
+        self.assertEqual(
+            analysis["power_thermal_validation"]["quality_score"],
+            100,
+        )
+        voltage_reading = next(
+            item
+            for item in analysis["sensor_readings"]
+            if item["source_column"] == "Output Voltage"
+        )
+        self.assertEqual(voltage_reading["reading"], 12)
+        self.assertEqual(voltage_reading["raw_value"], "12 V")
+        self.assertEqual(voltage_reading["raw_unit"], "V")
+        self.assertEqual(voltage_reading["unit"], "V")
+        self.assertEqual(voltage_reading["source_standard"], "PMBus")
+        self.assertTrue(
+            next(
+                item
+                for item in result["hardware_standards"]["detected_standards"]
+                if item["id"] == "PMBUS"
+            )["deeply_analyzed"]
+        )
+        self.assertGreater(
+            analysis["connectivity_time_series"]["series_count"],
+            0,
+        )
+        self.assertTrue(analysis["raw_values_preserved"])
+
     def test_reads_sheets_independently_and_detects_phase_one_signatures(self):
         result = analyze_hardware_workbook(
             "HardwareAI_Phase1_System_Firmware_Test.xlsx",
@@ -417,7 +541,11 @@ class HardwareWorkbookAnalysisTests(unittest.TestCase):
 
         self.assertEqual(
             set(result["hardware_standards"]["detected_ids"]),
-            {"SMBIOS", "DMI", "UEFI", "ACPI", "CIM", "REDFISH", "IPMI", "UEFI_PI"},
+            {
+                "SMBIOS", "DMI", "UEFI", "ACPI", "ACPI_THERMAL", "CIM",
+                "REDFISH", "REDFISH_THERMAL", "IPMI", "IPMI_SENSOR_DATA",
+                "UEFI_PI",
+            },
         )
         phase_report = result["hardware_workbook_analysis"]["phase1_test_report"]
         self.assertEqual(phase_report["total_count"], 13)
@@ -471,7 +599,7 @@ class HardwareWorkbookAnalysisTests(unittest.TestCase):
             set(result["hardware_standards"]["detected_ids"]),
             {
                 "PCI", "PCIE", "PCIE_CEM", "PCIE_M2", "USB",
-                "THUNDERBOLT", "SATA", "SAS", "NVME", "NVME_MI",
+                "THUNDERBOLT", "SATA", "SAS", "NVME", "NVME_BASE", "NVME_MI",
                 "SD", "SDIO",
             },
         )
@@ -628,6 +756,37 @@ class HardwareWorkbookAnalysisTests(unittest.TestCase):
         self.assertEqual(validation["invalid_rows_count"], 0)
         report = result["hardware_workbook_analysis"]["test_report"]
         self.assertEqual(report["total_count"], 18)
+
+    def test_storage_workbook_maps_smart_fields_and_counts_invalid_rows_once(self):
+        result = analyze_hardware_workbook(
+            "HardwareAI_Phase6_Storage_Reliability_Test.xlsx",
+            _storage_reliability_workbook(),
+        )
+
+        assert result is not None
+        self.assertEqual(result["analysis_type"], "hardware_storage_reliability")
+        detected = set(result["hardware_standards"]["detected_ids"])
+        self.assertTrue({
+            "SMART", "JEDEC_SSD_ENDURANCE", "NVME_BASE",
+            "NVME_NVM_COMMAND_SET",
+        } <= detected)
+        validation = result["storage_validation"]
+        self.assertEqual(validation["status"], "warning")
+        self.assertEqual(validation["invalid_values_count"], 2)
+        self.assertEqual(validation["invalid_rows_count"], 1)
+        self.assertEqual(
+            validation["invalid_rows_by_sheet"]["Storage_Reliability"],
+            [2],
+        )
+        self.assertEqual(
+            validation["invalid_fields_by_sheet"]["Storage_Reliability"],
+            {"Available Spare": 1, "Pending Sectors": 1},
+        )
+        self.assertEqual(result["data_quality"]["quality_score_scope"], "storage_reliability_validation")
+        self.assertEqual(
+            result["hardware_workbook_analysis"]["storage_validation"],
+            validation,
+        )
 
     def test_gpu_graphics_workbook_is_classified_and_validated(self):
         result = analyze_hardware_workbook(
@@ -968,7 +1127,7 @@ class HardwareWorkbookAnalysisTests(unittest.TestCase):
         assert result is not None
         self.assertEqual(
             set(result["hardware_standards"]["detected_ids"]),
-            {"PCI", "PCIE", "PCIE_M2", "NVME"},
+            {"PCI", "PCIE", "PCIE_M2", "NVME", "NVME_BASE"},
         )
         self.assertEqual(
             result["ingestion"]["sheets"][0]["role"],
@@ -1009,6 +1168,68 @@ class HardwareWorkbookAnalysisTests(unittest.TestCase):
         self.assertIsNone(
             analyze_hardware_workbook("production.xlsx", output.getvalue())
         )
+
+    def test_hardware_standards_test_suite_executes_inputs_and_preserves_summary_sheet(self):
+        workbook = Workbook()
+        readme = workbook.active
+        readme.title = "README"
+        readme.append(["HardwareAI standards test suite"])
+
+        cases = workbook.create_sheet("Group_8_Telemetry")
+        cases.append([
+            "Test_ID",
+            "Test_Area",
+            "Standard_or_Source",
+            "Input_Format",
+            "Raw_Input",
+            "Expected_Detection",
+            "Expected_Result",
+        ])
+        cases.append([
+            "T08-001",
+            "Telemetry",
+            "OpenTelemetry",
+            "JSON",
+            '{"name":"system.cpu.utilization","value":0.42}',
+            "OpenTelemetry CPU metric",
+            "PASS",
+        ])
+        criteria = workbook.create_sheet("Expected_Detection")
+        criteria.append(["Test_ID", "Expected_Detection"])
+        criteria.append(["T08-001", "OpenTelemetry CPU metric"])
+        workbook.create_sheet("11_Test_Summary")
+        output = io.BytesIO()
+        workbook.save(output)
+
+        result = analyze_hardware_workbook(
+            "HardwareAI_8_Standards_TestSuite.xlsx",
+            output.getvalue(),
+        )
+
+        self.assertIsNotNone(result)
+        assert result is not None
+        self.assertEqual(result["analysis_type"], "hardware_standards_test_suite")
+        suite = result["hardware_workbook_analysis"]["test_suite"]
+        self.assertEqual(suite["status"], "completed")
+        self.assertEqual(suite["execution_status"], "completed")
+        self.assertEqual(suite["test_case_count"], 1)
+        self.assertEqual(suite["executed_count"], 1)
+        self.assertEqual(suite["expected_detection_criteria_rows"], 1)
+        self.assertEqual(
+            suite["cases"][0]["raw_input"],
+            '{"name":"system.cpu.utilization","value":0.42}',
+        )
+        self.assertEqual(suite["cases"][0]["execution_status"], "completed")
+        self.assertEqual(suite["cases"][0]["evaluation"]["max_score"], 5)
+        self.assertEqual(len(suite["cases"][0]["evaluation"]["checks"]), 5)
+        self.assertEqual(result["data_quality"]["quality_status"], "not_assessed")
+        self.assertEqual(result["data_quality"]["total_rows"], 0)
+        summary_sheet = next(
+            sheet
+            for sheet in result["ingestion"]["sheets"]
+            if sheet["name"] == "11_Test_Summary"
+        )
+        self.assertEqual(summary_sheet["role"], "test_summary")
 
 
 if __name__ == "__main__":

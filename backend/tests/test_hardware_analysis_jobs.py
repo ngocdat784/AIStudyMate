@@ -1,3 +1,4 @@
+import io
 import unittest
 import threading
 from datetime import datetime, timedelta, timezone
@@ -5,6 +6,7 @@ from unittest.mock import patch
 
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
+from openpyxl import Workbook
 from sqlalchemy import event, func, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
@@ -137,7 +139,7 @@ class HardwareAnalysisJobTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200, response.text)
         pack = response.json()
-        self.assertEqual(pack["knowledge_base_version"], "1.5.0")
+        self.assertEqual(pack["knowledge_base_version"], "1.8.0")
         self.assertTrue(pack["sources"])
         self.assertTrue(pack["license_review"]["sources"])
         self.assertIn(
@@ -151,6 +153,23 @@ class HardwareAnalysisJobTests(unittest.TestCase):
         )
         self.assertEqual(detected.status_code, 200, detected.text)
         self.assertIn("SMBIOS", detected.json()["detected_ids"])
+
+        validation = self.client.post(
+            "/api/hardware/telemetry/validate-schema",
+            json={
+                "instance": {"metric": "cpu.utilization", "value": 0.72},
+                "schema": {
+                    "type": "object",
+                    "required": ["metric", "value"],
+                    "properties": {
+                        "metric": {"type": "string"},
+                        "value": {"type": "number"},
+                    },
+                },
+            },
+        )
+        self.assertEqual(validation.status_code, 200, validation.text)
+        self.assertTrue(validation.json()["valid"])
 
     def test_job_submission_queues_without_parsing_the_file(self):
         with patch(
@@ -316,6 +335,78 @@ class HardwareAnalysisJobTests(unittest.TestCase):
                 )
             )
             self.assertIsNotNone(history)
+
+    def test_processor_completes_hardware_standards_test_suite_workbook(self):
+        workbook = Workbook()
+        worksheet = workbook.active
+        worksheet.title = "Group_8_Telemetry"
+        worksheet.append([
+            "Test_ID",
+            "Test_Area",
+            "Standard_or_Source",
+            "Input_Format",
+            "Raw_Input",
+            "Expected_Detection",
+            "Expected_Result",
+        ])
+        worksheet.append([
+            "T08-001",
+            "Telemetry",
+            "OpenTelemetry",
+            "JSON",
+            '{"name":"system.cpu.utilization","value":0.42}',
+            "OpenTelemetry CPU metric",
+            "PASS",
+        ])
+        output = io.BytesIO()
+        workbook.save(output)
+        submitted = self.client.post(
+            "/api/hardware/jobs",
+            files={
+                "file": (
+                    "HardwareAI_8_Standards_TestSuite.xlsx",
+                    output.getvalue(),
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                )
+            },
+            data={"custom_prompt": ""},
+        )
+        self.assertEqual(submitted.status_code, 202, submitted.text)
+        job_id = submitted.json()["id"]
+        with Session(self.engine) as db:
+            job = db.get(HardwareAnalysisJob, job_id)
+            assert job is not None
+            job.status = "running"
+            job.attempt_count = 1
+            db.commit()
+
+        session_factory = lambda: Session(self.engine)
+        with (
+            patch("app.routes.hardware.SessionLocal", session_factory),
+            patch(
+                "app.services.hardware_analysis_jobs.SessionLocal",
+                session_factory,
+            ),
+        ):
+            from app.routes.hardware import process_hardware_analysis_job
+
+            process_hardware_analysis_job(job_id)
+
+        with Session(self.engine) as db:
+            job = db.get(HardwareAnalysisJob, job_id)
+            assert job is not None
+            self.assertEqual(job.status, "succeeded")
+            self.assertEqual(
+                job.result_data["analysis_type"],
+                "hardware_standards_test_suite",
+            )
+            self.assertEqual(
+                job.result_data["hardware_workbook_analysis"]["test_suite"][
+                    "execution_status"
+                ],
+                "completed",
+            )
+            self.assertIsNotNone(job.result_data["analysis_history_id"])
 
     def test_plant_scope_is_saved_on_job_and_analysis_history(self):
         with Session(self.engine) as db:

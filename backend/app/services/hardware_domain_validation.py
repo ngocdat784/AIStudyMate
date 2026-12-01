@@ -37,6 +37,98 @@ _PROTOCOL_MARKERS = (
     "pci express", "thunderbolt", "nvme-mi", "nvme mi", "sdio", "sd card",
     "pcie", "usb", "sata", "sas", "nvme",
 )
+_STORAGE_NUMERIC_FIELDS = {
+    "storage.power_on_hours",
+    "storage.power_cycles",
+    "storage.host_reads",
+    "storage.host_writes",
+    "storage.percentage_used",
+    "storage.available_spare",
+    "storage.media_errors",
+    "storage.unsafe_shutdowns",
+    "storage.reallocated_sectors",
+    "storage.pending_sectors",
+    "storage.tbw",
+    "storage.iops",
+    "storage.read_latency",
+    "storage.write_latency",
+}
+_STORAGE_INTEGER_FIELDS = {
+    "storage.power_cycles",
+    "storage.media_errors",
+    "storage.unsafe_shutdowns",
+    "storage.reallocated_sectors",
+    "storage.pending_sectors",
+}
+_STORAGE_NUMBER_PATTERN = re.compile(
+    r"^\s*([+]?(?:\d+(?:,\d{3})*(?:\.\d+)?|\.\d+))\s*([A-Za-zµμ%/ ]*)$"
+)
+_POWER_THERMAL_NUMBER_PATTERN = re.compile(
+    r"^\s*([+-]?(?:\d+(?:,\d{3})*(?:\.\d+)?|\.\d+))\s*"
+    r"([A-Za-zµμμ°%/ ]*)$"
+)
+_POWER_THERMAL_FIELD_UNITS = {
+    "power_thermal.input_voltage": {"", "v", "volt", "volts", "mv", "kv"},
+    "power_thermal.output_voltage": {"", "v", "volt", "volts", "mv", "kv"},
+    "power_thermal.output_current": {"", "a", "amp", "amps", "ma"},
+    "power_thermal.output_power": {"", "w", "watt", "watts", "mw", "kw"},
+    "power_thermal.power_consumption": {"", "w", "watt", "watts", "mw", "kw"},
+    "power_thermal.energy": {
+        "", "wh", "kwh", "mwh", "j", "kj", "joule", "joules",
+    },
+    "power_thermal.temperature": {
+        "", "c", "°c", "degc", "deg c", "celsius", "degree c",
+        "degrees c", "f", "°f", "degf", "deg f", "fahrenheit",
+    },
+    "power_thermal.cpu_temperature": {
+        "", "c", "°c", "degc", "deg c", "celsius", "degree c",
+        "degrees c", "f", "°f", "degf", "deg f", "fahrenheit",
+    },
+    "power_thermal.gpu_temperature": {
+        "", "c", "°c", "degc", "deg c", "celsius", "degree c",
+        "degrees c", "f", "°f", "degf", "deg f", "fahrenheit",
+    },
+    "power_thermal.vram_temperature": {
+        "", "c", "°c", "degc", "deg c", "celsius", "degree c",
+        "degrees c", "f", "°f", "degf", "deg f", "fahrenheit",
+    },
+    "power_thermal.vrm_temperature": {
+        "", "c", "°c", "degc", "deg c", "celsius", "degree c",
+        "degrees c", "f", "°f", "degf", "deg f", "fahrenheit",
+    },
+    "power_thermal.ambient_temperature": {
+        "", "c", "°c", "degc", "deg c", "celsius", "degree c",
+        "degrees c", "f", "°f", "degf", "deg f", "fahrenheit",
+    },
+    "power_thermal.thermal_trip_point": {
+        "", "c", "°c", "degc", "deg c", "celsius", "degree c",
+        "degrees c", "f", "°f", "degf", "deg f", "fahrenheit",
+    },
+    "power_thermal.humidity": {"", "%", "%rh", "rh", "percent", "percentage"},
+    "power_thermal.fan_speed": {
+        "", "rpm", "revolutions per minute",
+    },
+    "power_thermal.pump_speed": {
+        "", "rpm", "revolutions per minute",
+    },
+    "power_thermal.power_limit": {"", "w", "watt", "watts", "mw", "kw"},
+    "power_thermal.psu_efficiency": {"", "%", "percent", "percentage"},
+    "power_thermal.power_factor": {"", "%", "pf", "power factor"},
+}
+_POWER_THERMAL_NUMERIC_FIELDS = set(_POWER_THERMAL_FIELD_UNITS)
+_POWER_THERMAL_NON_NEGATIVE_FIELDS = _POWER_THERMAL_NUMERIC_FIELDS - {
+    "power_thermal.power_factor",
+    "power_thermal.temperature",
+    "power_thermal.cpu_temperature",
+    "power_thermal.gpu_temperature",
+    "power_thermal.vram_temperature",
+    "power_thermal.vrm_temperature",
+    "power_thermal.ambient_temperature",
+    "power_thermal.thermal_trip_point",
+}
+_POWER_THERMAL_BOOLEAN_FIELDS = {
+    "power_thermal.thermal_throttling",
+}
 
 
 def _missing(value: Any) -> bool:
@@ -499,6 +591,407 @@ def validate_memory_data(
         "scoring_basis": (
             "Valid memory counts, capacities, explicit MT/s or MHz units, "
             "CAS latency, ranks, channels, and voltage values."
+        ),
+        "checked_fields": sorted(checked_fields),
+        "assessed_values": assessed_values,
+        "invalid_values_count": invalid_count,
+        "invalid_values": invalid_values,
+        "invalid_rows": invalid_rows_count,
+        "invalid_rows_count": invalid_rows_count,
+        "invalid_fields_by_sheet": invalid_fields_by_sheet,
+        "invalid_rows_by_sheet": {
+            name: sorted(rows)
+            for name, rows in sorted(invalid_rows_by_sheet.items())
+        },
+        "per_sheet": per_sheet,
+        "checks": checks,
+    }
+
+
+def _storage_measurement(
+    value: Any,
+    field: str,
+    source_column: str,
+) -> float | None:
+    if _missing(value) or isinstance(value, bool):
+        return None
+    match = _STORAGE_NUMBER_PATTERN.fullmatch(str(value))
+    if match is None:
+        return None
+    number = float(match.group(1).replace(",", ""))
+    if not math.isfinite(number):
+        return None
+    unit = re.sub(r"\s+", "", match.group(2).casefold())
+    allowed_units = {
+        "storage.power_on_hours": {
+            "", "h", "hr", "hrs", "hour", "hours",
+        },
+        "storage.power_cycles": {"", "cycle", "cycles", "count", "counts"},
+        "storage.host_reads": {
+            "", "b", "byte", "bytes", "kb", "mb", "gb", "tb", "pb",
+            "kib", "mib", "gib", "tib", "pib",
+        },
+        "storage.host_writes": {
+            "", "b", "byte", "bytes", "kb", "mb", "gb", "tb", "pb",
+            "kib", "mib", "gib", "tib", "pib",
+        },
+        "storage.percentage_used": {"", "%", "percent", "percentage"},
+        "storage.available_spare": {"", "%", "percent", "percentage"},
+        "storage.media_errors": {"", "error", "errors", "count", "counts"},
+        "storage.unsafe_shutdowns": {
+            "", "shutdown", "shutdowns", "count", "counts",
+        },
+        "storage.reallocated_sectors": {
+            "", "sector", "sectors", "count", "counts",
+        },
+        "storage.pending_sectors": {
+            "", "sector", "sectors", "count", "counts",
+        },
+        "storage.tbw": {"", "tb", "terabyte", "terabytes"},
+        "storage.iops": {"", "iops", "op/s", "ops/s", "1/s"},
+        "storage.read_latency": {
+            "", "ns", "nanosecond", "nanoseconds", "us", "µs", "μs",
+            "microsecond", "microseconds", "ms", "millisecond",
+            "milliseconds", "s", "sec", "second", "seconds",
+        },
+        "storage.write_latency": {
+            "", "ns", "nanosecond", "nanoseconds", "us", "µs", "μs",
+            "microsecond", "microseconds", "ms", "millisecond",
+            "milliseconds", "s", "sec", "second", "seconds",
+        },
+    }
+    if unit not in allowed_units[field]:
+        return None
+    if number < 0:
+        return None
+    if field in _STORAGE_INTEGER_FIELDS and not number.is_integer():
+        return None
+    if field == "storage.available_spare" and number > 100:
+        return None
+    if field in {"storage.read_latency", "storage.write_latency"} and not unit:
+        header_has_unit = bool(
+            re.search(r"\((?:ns|us|µs|μs|ms|s)\)\s*$", source_column, re.I)
+        )
+        if not header_has_unit:
+            return None
+    return number
+
+
+def _power_thermal_measurement(
+    value: Any,
+    field: str,
+    source_column: str,
+    row_unit: Any = None,
+) -> float | None:
+    if _missing(value) or isinstance(value, bool):
+        return None
+    match = _POWER_THERMAL_NUMBER_PATTERN.fullmatch(str(value))
+    if match is None:
+        return None
+    number = float(match.group(1).replace(",", ""))
+    if not math.isfinite(number):
+        return None
+    value_unit = re.sub(r"\s+", " ", match.group(2).casefold()).strip()
+    header_unit = re.search(r"\(([^()]*)\)\s*$", source_column)
+    declared_unit = (
+        str(row_unit).strip().casefold()
+        if row_unit is not None and not _missing(row_unit)
+        else header_unit.group(1).strip().casefold()
+        if header_unit
+        else ""
+    )
+    unit = value_unit or declared_unit
+    if value_unit and declared_unit:
+        normalized_value_unit = _canonical_measurement_unit(value_unit)
+        normalized_declared_unit = _canonical_measurement_unit(declared_unit)
+        if normalized_value_unit != normalized_declared_unit:
+            return None
+    if unit not in _POWER_THERMAL_FIELD_UNITS[field]:
+        return None
+    if field in _POWER_THERMAL_NON_NEGATIVE_FIELDS and number < 0:
+        return None
+    if field == "power_thermal.humidity" and number > 100:
+        return None
+    if field == "power_thermal.psu_efficiency" and number > 100:
+        return None
+    if field == "power_thermal.power_factor":
+        upper_bound = 100 if unit == "%" else 1
+        if not 0 <= number <= upper_bound:
+            return None
+    return number
+
+
+def _canonical_measurement_unit(unit: str) -> str:
+    normalized = re.sub(r"\s+", " ", unit.casefold()).strip()
+    normalized = normalized.replace("° ", "°")
+    return {
+        "c": "°c",
+        "f": "°f",
+        "volt": "v",
+        "volts": "v",
+        "amp": "a",
+        "amps": "a",
+        "watt": "w",
+        "watts": "w",
+        "degree c": "°c",
+        "degrees c": "°c",
+        "deg c": "°c",
+        "degc": "°c",
+        "celsius": "°c",
+        "degree f": "°f",
+        "degrees f": "°f",
+        "deg f": "°f",
+        "degf": "°f",
+        "fahrenheit": "°f",
+        "rh": "%rh",
+        "percent": "%",
+        "percentage": "%",
+        "revolutions per minute": "rpm",
+    }.get(normalized, normalized)
+
+
+def _valid_boolean_measurement(value: Any) -> bool:
+    if isinstance(value, bool):
+        return True
+    return str(value).strip().casefold() in {
+        "0", "1", "true", "false", "yes", "no", "on", "off",
+        "enabled", "disabled", "active", "inactive",
+    }
+
+
+def validate_power_thermal_data(
+    sheets: list[tuple[str, pd.DataFrame, dict[str, str]]],
+) -> dict[str, Any]:
+    checked_fields: set[str] = set()
+    invalid_values: dict[str, int] = {}
+    invalid_rows_by_sheet: dict[str, set[int]] = {}
+    invalid_fields_by_sheet: dict[str, dict[str, int]] = {}
+    checks: list[dict[str, Any]] = []
+    assessed_values = 0
+    invalid_count = 0
+
+    for sheet_name, dataframe, column_mapping in sheets:
+        target_columns = {
+            target.removeprefix("attributes."): source
+            for source, target in column_mapping.items()
+        }
+        row_unit_column = next(
+            (
+                str(column)
+                for column in dataframe.columns
+                if re.sub(r"[\W]+", "_", str(column).strip().casefold())
+                .strip("_")
+                in {"unit", "units", "reading_unit", "reading_units"}
+            ),
+            None,
+        )
+        if sum(
+            field in target_columns
+            for field in _POWER_THERMAL_NUMERIC_FIELDS
+        ) != 1:
+            row_unit_column = None
+        fields = (
+            _POWER_THERMAL_NUMERIC_FIELDS
+            | _POWER_THERMAL_BOOLEAN_FIELDS
+        )
+        for field in sorted(fields):
+            source_column = target_columns.get(field)
+            if source_column is None or source_column not in dataframe.columns:
+                continue
+            checked_fields.add(field)
+            sheet_invalid = 0
+            checked_values = 0
+            for row_index, value in dataframe[source_column].items():
+                if _missing(value):
+                    continue
+                checked_values += 1
+                assessed_values += 1
+                row_unit = (
+                    dataframe.at[row_index, row_unit_column]
+                    if row_unit_column is not None
+                    else None
+                )
+                valid = (
+                    _valid_boolean_measurement(value)
+                    if field in _POWER_THERMAL_BOOLEAN_FIELDS
+                    else _power_thermal_measurement(
+                        value,
+                        field,
+                        source_column,
+                        row_unit,
+                    ) is not None
+                )
+                if not valid:
+                    sheet_invalid += 1
+                    invalid_count += 1
+                    invalid_rows_by_sheet.setdefault(sheet_name, set()).add(
+                        int(row_index) + 1
+                    )
+                    field_counts = invalid_fields_by_sheet.setdefault(
+                        sheet_name,
+                        {},
+                    )
+                    field_counts[source_column] = (
+                        field_counts.get(source_column, 0) + 1
+                    )
+            if sheet_invalid:
+                invalid_values[f"{sheet_name}.{source_column}"] = sheet_invalid
+            if field in _POWER_THERMAL_BOOLEAN_FIELDS:
+                rule = "boolean_status"
+            elif field in {
+                "power_thermal.humidity",
+                "power_thermal.psu_efficiency",
+                "power_thermal.power_factor",
+            }:
+                rule = "bounded_percentage_or_ratio"
+            else:
+                rule = "finite_non_negative_measurement_with_compatible_unit"
+            checks.append({
+                "field": field,
+                "source_sheet": sheet_name,
+                "source_column": source_column,
+                "rule": rule,
+                "checked_values": checked_values,
+                "invalid_values": sheet_invalid,
+                "status": (
+                    "not_evaluated"
+                    if checked_values == 0
+                    else "warning" if sheet_invalid else "passed"
+                ),
+            })
+
+    invalid_rows_count = sum(
+        len(rows) for rows in invalid_rows_by_sheet.values()
+    )
+    per_sheet = [
+        {
+            "source_sheet": sheet_name,
+            "invalid_rows": len(invalid_rows_by_sheet.get(sheet_name, set())),
+            "invalid_values": sum(fields.values()),
+            "invalid_fields": fields,
+        }
+        for sheet_name, fields in sorted(invalid_fields_by_sheet.items())
+    ]
+    return {
+        "status": (
+            "not_assessed"
+            if not assessed_values
+            else "warning" if invalid_count else "good"
+        ),
+        "quality_score": (
+            round((assessed_values - invalid_count) / assessed_values * 100, 2)
+            if assessed_values
+            else None
+        ),
+        "scoring_basis": (
+            "Finite power, thermal, and environmental measurements with "
+            "compatible source units, bounded humidity/efficiency/power "
+            "factor values, and recognized throttling states."
+        ),
+        "checked_fields": sorted(checked_fields),
+        "assessed_values": assessed_values,
+        "invalid_values_count": invalid_count,
+        "invalid_values": invalid_values,
+        "invalid_rows": invalid_rows_count,
+        "invalid_rows_count": invalid_rows_count,
+        "invalid_fields_by_sheet": invalid_fields_by_sheet,
+        "invalid_rows_by_sheet": {
+            name: sorted(rows)
+            for name, rows in sorted(invalid_rows_by_sheet.items())
+        },
+        "per_sheet": per_sheet,
+        "checks": checks,
+    }
+
+
+def validate_storage_reliability_data(
+    sheets: list[tuple[str, pd.DataFrame, dict[str, str]]],
+) -> dict[str, Any]:
+    checked_fields: set[str] = set()
+    invalid_values: dict[str, int] = {}
+    invalid_rows_by_sheet: dict[str, set[int]] = {}
+    invalid_fields_by_sheet: dict[str, dict[str, int]] = {}
+    checks: list[dict[str, Any]] = []
+    assessed_values = 0
+    invalid_count = 0
+
+    for sheet_name, dataframe, column_mapping in sheets:
+        target_columns = {
+            target.removeprefix("attributes."): source
+            for source, target in column_mapping.items()
+        }
+        for field in sorted(_STORAGE_NUMERIC_FIELDS):
+            source_column = target_columns.get(field)
+            if source_column is None or source_column not in dataframe.columns:
+                continue
+            checked_fields.add(field)
+            checked_values = 0
+            sheet_invalid = 0
+            for row_index, value in dataframe[source_column].items():
+                if _missing(value):
+                    continue
+                checked_values += 1
+                assessed_values += 1
+                if _storage_measurement(value, field, source_column) is None:
+                    sheet_invalid += 1
+                    invalid_count += 1
+                    invalid_rows_by_sheet.setdefault(sheet_name, set()).add(
+                        int(row_index) + 1
+                    )
+                    field_counts = invalid_fields_by_sheet.setdefault(
+                        sheet_name, {}
+                    )
+                    field_counts[source_column] = (
+                        field_counts.get(source_column, 0) + 1
+                    )
+            if sheet_invalid:
+                invalid_values[f"{sheet_name}.{source_column}"] = sheet_invalid
+            checks.append({
+                "field": field,
+                "source_sheet": sheet_name,
+                "source_column": source_column,
+                "rule": (
+                    "percentage_between_zero_and_100"
+                    if field == "storage.available_spare"
+                    else "non_negative_integer"
+                    if field in _STORAGE_INTEGER_FIELDS
+                    else "non_negative_value_with_compatible_unit"
+                ),
+                "checked_values": checked_values,
+                "invalid_values": sheet_invalid,
+                "status": (
+                    "not_evaluated"
+                    if checked_values == 0
+                    else "warning" if sheet_invalid else "passed"
+                ),
+            })
+
+    invalid_rows_count = sum(
+        len(rows) for rows in invalid_rows_by_sheet.values()
+    )
+    per_sheet = [
+        {
+            "source_sheet": sheet_name,
+            "invalid_rows": len(invalid_rows_by_sheet.get(sheet_name, set())),
+            "invalid_values": sum(fields.values()),
+            "invalid_fields": fields,
+        }
+        for sheet_name, fields in sorted(invalid_fields_by_sheet.items())
+    ]
+    return {
+        "status": (
+            "not_assessed"
+            if not checked_fields
+            else "warning" if invalid_count else "good"
+        ),
+        "quality_score": (
+            round((assessed_values - invalid_count) / assessed_values * 100, 2)
+            if assessed_values
+            else None
+        ),
+        "scoring_basis": (
+            "Non-negative storage reliability counters and measurements, "
+            "bounded available-spare percentages, and explicit latency units."
         ),
         "checked_fields": sorted(checked_fields),
         "assessed_values": assessed_values,

@@ -1,0 +1,9 @@
+﻿# HWiNFO-like hardware export
+# Host=LAB-WS-01;Collected=2026-11-30T10:00:00
+Sensor;Value;Unit;Device
+CPU Package Temperature;87;deg C;Intel Core i7-13700K
+CPU Core Voltage;1.31;V;Intel Core i7-13700K
+GPU Temperature;73;C;NVIDIA RTX 4070
+GPU Memory Used;8.4;GiB;NVIDIA RTX 4070
+Memory Clock;2800;MHz;DDR5
+Fan Speed;1450;RPM;CPU Fan

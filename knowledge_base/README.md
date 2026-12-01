@@ -34,6 +34,43 @@ T01–T18 results when expected tests are supplied. A series is available only
 with at least two valid timestamped points. These structural checks and scores
 must not be interpreted as standards-conformance certification.
 
+The storage reliability foundation maps SMART health counters, endurance
+metrics, IOPS, and read/write latency while preserving source values and units.
+It catalogs NVMe Base/NVM Command Set/NVMe-MI, ATA/ACS, SCSI/SAS, SMART, SFF,
+SNIA, and JEDEC SSD endurance references. Storage quality checks validate
+non-negative counters, available-spare percentages, and explicit latency units;
+they do not infer missing measurements or certify device health.
+
+The power, thermal, and environmental pack maps contextual telemetry such as
+voltage, current, power, energy, temperatures, fan/pump speed, humidity,
+efficiency, and power state. Numeric suffixes and row-level units are preserved;
+validation checks bounds and unit compatibility without converting values.
+ACPI/IPMI/Redfish, PMBus/SMBus/I2C, ATX variants, IEC 62368-1, and 80 PLUS are
+detected from structural evidence where available. Detection and declared
+measurements do not establish safety compliance or certification.
+
+The monitoring interoperability pack catalogs OpenTelemetry hardware
+conventions, Linux hwmon/sysfs, Windows WMI/CIM and performance counters,
+LibreHardwareMonitor, HWiNFO, AIDA64, Prometheus, JSON Schema, Arrow/Parquet,
+and NVMe health logs. Prometheus exposition and OpenTelemetry metrics JSON are
+normalized into records that retain raw metric names, values, units, timestamps,
+attributes, labels, and temporality. Canonical mappings are hints only; unknown
+metrics remain intact, and no unit conversion or time-series is inferred.
+OpenTelemetry hardware conventions are development-stage: retain their schema
+URL and track convention releases independently rather than treating them as
+stable. Source-profile matches include their evidence and confidence, and
+software report profiles are not formal standards. Normalized records are
+checked against `schemas/telemetry_record_schema.json`; callers can validate a
+supplied JSON instance and schema through
+`/api/hardware/telemetry/validate-schema`.
+Sensor CSVs map recognized labels to canonical metrics, preserve device names
+as record attributes, and normalize units only from explicit unit columns.
+Records report unit compatibility without converting numeric values.
+Document-level `Host` and parseable `Collected` metadata map to `host.name` and
+a document-scoped timestamp; timestamps are not invented for individual
+samples. Related standards are reported separately from standards detected
+with direct evidence, and neither status establishes compliance.
+
 ## Updating
 
 Review `metadata/sources.json` and `metadata/licenses.json` before adding

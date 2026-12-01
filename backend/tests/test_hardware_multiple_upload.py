@@ -70,6 +70,27 @@ class HardwareMultipleUploadTests(unittest.TestCase):
         self.assertEqual(dataframe.shape, (2, 3))
         self.assertEqual(dataframe.iloc[1]["Product"], "Desktop")
 
+    def test_parser_skips_comment_preamble_before_hardware_sensor_header(self):
+        content = (
+            b"# HWiNFO-like hardware export\n"
+            b"# Host=LAB-WS-01;Collected=2026-11-30T10:00:00\n"
+            b"Sensor;Value;Unit;Device\n"
+            b"CPU Package Temperature;87;deg C;Intel Core i7\n"
+            b"GPU Temperature;73;C;NVIDIA RTX\n"
+            b"# Vendor row;preserved;V;Board\n"
+        )
+
+        dataframe = _read_csv_robust(content)
+
+        self.assertEqual(
+            dataframe.columns.tolist(),
+            ["Sensor", "Value", "Unit", "Device"],
+        )
+        self.assertEqual(dataframe.shape, (3, 4))
+        self.assertEqual(dataframe.iloc[0]["Value"], "87")
+        self.assertEqual(dataframe.iloc[1]["Device"], "NVIDIA RTX")
+        self.assertEqual(dataframe.iloc[2]["Sensor"], "# Vendor row")
+
     def test_parser_falls_back_for_unbalanced_quotes(self):
         content = (
             b"Date;Product;Production\n"

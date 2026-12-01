@@ -74,6 +74,7 @@ from app.services.hardware_comparison_service import (
 from app.services.hardware_workbook_analysis import analyze_hardware_workbook
 from app.services.universal_file_intelligence import (
     SUPPORTED_EXTENSIONS,
+    detect_delimited_header,
     parse_universal_file,
 )
 from app.services.multi_file_service import (
@@ -104,6 +105,9 @@ from app.services.document_table_extractor import (
 from app.services.hardware_standards import (
     detect_hardware_standards,
     get_hardware_standards_pack,
+)
+from app.services.telemetry_interoperability import (
+    validate_instance_against_schema,
 )
 
 
@@ -206,70 +210,70 @@ def _read_csv_robust(content: bytes) -> pd.DataFrame:
         if not text.strip():
             raise ValueError("File CSV không chứa dữ liệu.")
 
-        first_line = ""
-        all_lines_wrapped = True
-        has_nonempty_line = False
-        for line in io.StringIO(text):
-            stripped = line.strip()
-            if not stripped:
-                continue
-            has_nonempty_line = True
-            if not first_line:
-                first_line = stripped
-            if not (
-                stripped.startswith('"')
-                and stripped.endswith('"')
-            ):
-                all_lines_wrapped = False
+        original_lines = text.splitlines()
+        nonempty_lines = [line.strip() for line in original_lines if line.strip()]
+        if not nonempty_lines:
+            raise ValueError("File CSV không chứa dòng tiêu đề.")
 
+        first_line = nonempty_lines[0]
+        all_lines_wrapped = all(
+            line.startswith('"') and line.endswith('"')
+            for line in nonempty_lines
+        )
         has_quoted_delimited_fields = any(
             first_line.count(delimiter) > 0
-            and len(
-                next(
-                    csv.reader(
-                        [first_line],
-                        delimiter=delimiter,
-                        quotechar='"',
-                    )
-                )
-            ) > 1
+            and len(next(csv.reader(
+                [first_line],
+                delimiter=delimiter,
+                quotechar='"',
+            ))) > 1
             for delimiter in delimiters
         )
-        if (
-            has_nonempty_line
-            and all_lines_wrapped
-            and not has_quoted_delimited_fields
-        ):
-            text = "\n".join(
+        if all_lines_wrapped and not has_quoted_delimited_fields:
+            original_lines = [
                 line.strip()[1:-1] if line.strip() else line
-                for line in io.StringIO(text)
-            )
+                for line in original_lines
+            ]
 
-        if not first_line:
-            raise ValueError("File CSV không chứa dòng tiêu đề.")
-        if (
-            max(first_line.count(delimiter) for delimiter in delimiters) + 1
-            > MAX_HARDWARE_COLUMNS
-        ):
-            raise HTTPException(
-                status_code=413,
-                detail=f"File vượt quá giới hạn {MAX_HARDWARE_COLUMNS} cột.",
+        delimiter_totals = {
+            delimiter: sum(
+                line.count(delimiter)
+                for line in original_lines
+                if line.strip() and not line.lstrip().startswith("#")
             )
-
+            for delimiter in delimiters
+        }
         ordered_delimiters = sorted(
             delimiters,
-            key=first_line.count,
+            key=lambda delimiter: delimiter_totals[delimiter],
             reverse=True,
         )
 
         for delimiter in ordered_delimiters:
-            if first_line.count(delimiter) == 0:
+            if delimiter_totals[delimiter] == 0:
                 continue
-
+            header_index = detect_delimited_header(original_lines, delimiter)
+            if header_index is None:
+                continue
+            header_line = original_lines[header_index]
+            try:
+                header_cells = next(csv.reader(
+                    [header_line],
+                    delimiter=delimiter,
+                    quotechar='"',
+                ))
+            except csv.Error:
+                continue
+            if len(header_cells) > MAX_HARDWARE_COLUMNS:
+                raise HTTPException(
+                    status_code=413,
+                    detail=f"File vượt quá giới hạn {MAX_HARDWARE_COLUMNS} cột.",
+                )
+            table_text = "\n".join(original_lines[header_index:])
             for quoting in (csv.QUOTE_MINIMAL, csv.QUOTE_NONE):
                 try:
                     dataframe = pd.read_csv(
-                        io.StringIO(text),
+                        io.StringIO(table_text),
                         sep=delimiter,
                         engine="python",
                         dtype=object,
@@ -285,12 +289,21 @@ def _read_csv_robust(content: bytes) -> pd.DataFrame:
                     for column in dataframe.columns
                 ]
                 if len(dataframe.columns) > 1:
+                    dataframe.attrs["document_metadata_lines"] = [
+                        line.strip()
+                        for line in original_lines[:header_index]
+                        if line.strip().startswith("#")
+                    ]
                     return dataframe
 
-        if not any(first_line.count(delimiter) for delimiter in delimiters):
+        table_lines = [
+            line for line in original_lines
+            if not line.lstrip().startswith("#")
+        ]
+        if not any(delimiter_totals.values()):
             try:
                 dataframe = pd.read_csv(
-                    io.StringIO(text),
+                    io.StringIO("\n".join(table_lines)),
                     dtype=object,
                     engine="python",
                     nrows=MAX_HARDWARE_ROWS + 1,
@@ -440,7 +453,7 @@ def _validate_hardware_filename(
         supported_extensions.update(SUPPORTED_EXTENSIONS)
     if extension not in supported_extensions:
         supported_formats = (
-            "CSV, XLSX, PDF, DOCX, JSON, XML, TXT, LOG, HTML, PNG, JPG hoặc Parquet"
+            "CSV, XLSX, JSON, XML, TXT, LOG, HTML, PDF, DOCX, PNG/JPG, Parquet hoặc Prometheus"
             if allow_documents
             else "CSV hoặc XLSX"
         )
@@ -512,7 +525,7 @@ def _parse_hardware_content(
     native_parse_error: Exception | None = None
     universal_only_extensions = {
         ".json", ".xml", ".txt", ".log", ".html", ".htm",
-        ".png", ".jpg", ".jpeg", ".parquet",
+        ".png", ".jpg", ".jpeg", ".parquet", ".prom", ".metrics", ".openmetrics",
     }
     try:
         if extension in universal_only_extensions:
@@ -530,6 +543,9 @@ def _parse_hardware_content(
                     "File universal không chứa bảng hoặc dữ liệu có thể trích xuất."
                 )
             dataframe = pd.concat(frames, ignore_index=True, sort=False)
+            dataframe.attrs["document_metadata_lines"] = intelligence[
+                "document_structure"
+            ].get("metadata_lines", [])
         elif extension == ".csv":
             dataframe = _read_csv_robust(content)
             logger.info(
@@ -624,6 +640,7 @@ def _parse_hardware_content(
             status_code=413,
             detail=f"File vượt quá giới hạn {MAX_HARDWARE_ROWS:,} dòng.",
         )
+    dataframe.attrs.setdefault("source_filename", Path(filename).name)
 
     return dataframe
 
@@ -767,16 +784,6 @@ async def analyze_hardware(
                     "Kết quả phân tích chính vẫn được giữ nguyên."
                 )
         try:
-            response["universal_file_intelligence"] = parse_universal_file(
-                filename,
-                content,
-            )
-        except Exception as error:
-            logger.info(
-                "Universal file intelligence metadata unavailable for job: %s",
-                type(error).__name__,
-            )
-        try:
             universal_intelligence = await run_in_threadpool(
                 parse_universal_file,
                 file.filename or "",
@@ -884,6 +891,27 @@ def detect_hardware_standards_from_text(
     if isinstance(columns, list):
         candidates.extend(str(value) for value in columns)
     return detect_hardware_standards(text=candidates)
+
+
+@router.post("/telemetry/validate-schema")
+def validate_telemetry_schema(
+    payload: dict[str, Any] = Body(...),
+) -> dict[str, Any]:
+    if "instance" not in payload or "schema" not in payload:
+        raise HTTPException(
+            status_code=422,
+            detail="Cần cung cấp instance và schema.",
+        )
+    try:
+        return validate_instance_against_schema(
+            payload["instance"],
+            payload["schema"],
+        )
+    except ValueError as error:
+        raise HTTPException(
+            status_code=422,
+            detail=str(error),
+        ) from error
 
 
 @router.get("/jobs")

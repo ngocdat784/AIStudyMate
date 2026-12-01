@@ -1,8 +1,8 @@
 {
-  "version": "1.2.0",
+  "version": "1.3.1",
   "normalization": {
     "temperature": {
-      "Cel": ["c", "°c", "degc", "celsius", "degree c", "degrees c"],
+      "Cel": ["c", "°c", "degc", "deg c", "deg celsius", "celsius", "degree c", "degrees c"],
       "[degF]": ["f", "°f", "degf", "fahrenheit"]
     },
     "information": {
@@ -26,6 +26,23 @@
       "W": ["w", "watt", "watts"],
       "mW": ["mw", "milliwatt", "milliwatts"],
       "kW": ["kw", "kilowatt", "kilowatts"]
+    },
+    "current": {
+      "A": ["a", "amp", "amps", "ampere", "amperes"],
+      "mA": ["ma", "milliamp", "milliamps", "milliampere", "milliamperes"]
+    },
+    "energy": {
+      "Wh": ["wh", "watt hour", "watt hours"],
+      "kWh": ["kwh", "kilowatt hour", "kilowatt hours"],
+      "mWh": ["mwh", "milliwatt hour", "milliwatt hours"],
+      "J": ["j", "joule", "joules"],
+      "kJ": ["kj", "kilojoule", "kilojoules"]
+    },
+    "percentage": {
+      "%": ["%", "percent", "percentage", "%rh"]
+    },
+    "rotation": {
+      "rpm": ["rpm", "revolutions per minute"]
     },
     "data_rate": {
       "GT/s": ["gt/s", "gigatransfers/s"],

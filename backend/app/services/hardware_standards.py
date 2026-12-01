@@ -5,7 +5,10 @@ from typing import Any, Iterable
 
 import pandas as pd
 
-from app.services.hardware_knowledge_base import load_knowledge_json
+from app.services.hardware_knowledge_base import (
+    load_knowledge_json,
+    profile_hardware_dataframe,
+)
 
 
 HARDWARE_STANDARDS_PRIORITY = "P0"
@@ -21,8 +24,34 @@ _MEMORY_STANDARD_IDS = {
     "DDR4", "DDR5", "DDR6", "LPDDR", "GDDR", "HBM",
     "SPD", "XMP", "EXPO",
 }
-
-
+_RELATED_STANDARD_IDS_BY_CATEGORY = {
+    "cpu_processor": _CPU_STANDARD_IDS,
+    "gpu_graphics": _GPU_GRAPHICS_STANDARD_IDS,
+    "memory": _MEMORY_STANDARD_IDS,
+    "power_thermal": {
+        "ACPI_THERMAL",
+        "IPMI_SENSOR_DATA",
+        "REDFISH_THERMAL",
+        "PMBUS",
+        "SMBUS",
+        "I2C",
+        "ATX",
+        "ATX12VO",
+        "ATX3",
+    },
+    "monitoring_telemetry": {
+        "OTEL_HARDWARE",
+        "LINUX_HWMON",
+        "LINUX_SYSFS",
+        "WINDOWS_WMI_CIM",
+        "WINDOWS_PERF_COUNTERS",
+        "LIBREHARDWAREMONITOR",
+        "HWINFO_REPORT",
+        "AIDA64_REPORT",
+        "PROMETHEUS",
+        "ARROW_PARQUET",
+    },
+}
 def _normalize(value: Any) -> str:
     text = str(value).strip().lower()
     text = re.sub(r"[\s\-_/]+", " ", text)
@@ -81,6 +110,10 @@ def get_hardware_standards_pack() -> dict[str, Any]:
             "priority": HARDWARE_STANDARDS_PRIORITY,
             "domains": standard["domains"],
             "attributes": standard["attributes"],
+            "kind": standard.get("kind", "standard"),
+            "maturity": standard.get("maturity"),
+            "version": standard.get("version"),
+            "version_policy": standard.get("version_policy"),
             "source": {
                 "name": standard["source"]["name"],
                 "url": standard["source"]["url"],
@@ -88,6 +121,7 @@ def get_hardware_standards_pack() -> dict[str, Any]:
                 "version": standard["source"].get("version"),
             },
         })
+
     licenses = load_knowledge_json("metadata/licenses.json")
     sources = load_knowledge_json("metadata/sources.json")
     return {
@@ -121,7 +155,8 @@ def detect_hardware_standards(
     normalized_candidates = [_normalize(candidate) for candidate in candidates]
     detected: list[dict[str, Any]] = []
 
-    for standard in _standards():
+    standards_catalog = _standards()
+    for standard in standards_catalog:
         evidence = evidence_by_id.get(str(standard["id"]), [])
         matched_aliases = sorted({
             alias
@@ -147,11 +182,11 @@ def detect_hardware_standards(
             }]
         if not evidence and not matched_aliases:
             continue
+        accepted_evidence = {"structural_signature", "explicit_alias"}
+        if standard.get("kind") == "software_report_profile":
+            accepted_evidence = {"structural_signature"}
         evidence_validated = any(
-            item.get("basis") in {
-                "structural_signature",
-                "explicit_alias",
-            }
+            item.get("basis") in accepted_evidence
             and (
                 bool(item.get("matched_fields"))
                 or bool(item.get("matched_values"))
@@ -162,6 +197,10 @@ def detect_hardware_standards(
             "id": standard["id"],
             "name": standard["name"],
             "full_name": standard["full_name"],
+            "kind": standard.get("kind", "standard"),
+            "maturity": standard.get("maturity"),
+            "version": standard.get("version"),
+            "version_policy": standard.get("version_policy"),
             "matched_aliases": matched_aliases,
             "evidence": evidence,
             "detected": True,
@@ -178,11 +217,69 @@ def detect_hardware_standards(
             },
         })
 
+    related_standards: list[dict[str, Any]] = []
+    if dataframe is not None:
+        hardware_profile = profile_hardware_dataframe(dataframe)
+        detected_ids = {item["id"] for item in detected}
+        standards_by_id = {
+            str(standard["id"]): standard
+            for standard in standards_catalog
+        }
+        for category in hardware_profile["hardware_categories"]:
+            for standard_id in sorted(
+                _RELATED_STANDARD_IDS_BY_CATEGORY.get(category, set())
+                - detected_ids
+            ):
+                standard = standards_by_id.get(standard_id)
+                if standard is None:
+                    continue
+                category_sensors = [
+                    sensor
+                    for sensor in hardware_profile["recognized_sensors"]
+                    if sensor.get("category") == category
+                    or (
+                        category == "memory"
+                        and re.search(
+                            r"\b(memory|ram|dram|ddr|vram)\b",
+                            str(sensor.get("sensor_raw", "")),
+                            re.I,
+                        )
+                    )
+                    or category == "monitoring_telemetry"
+                ]
+                related_standards.append({
+                    "id": standard["id"],
+                    "name": standard["name"],
+                    "full_name": standard["full_name"],
+                    "kind": standard.get("kind", "standard"),
+                    "relation": "relevant_to_hardware_domain",
+                    "detected": False,
+                    "evidence_validated": False,
+                    "category": category,
+                    "evidence": [{
+                        "basis": "hardware_domain",
+                        "matched_fields": hardware_profile["raw_columns"],
+                        "matched_values": sorted({
+                            sensor["sensor_raw"]
+                            for sensor in category_sensors
+                            if sensor.get("sensor_raw")
+                        }),
+                    }],
+                    "domains": standard["domains"],
+                    "source": {
+                        "name": standard["source"]["name"],
+                        "url": standard["source"]["url"],
+                        "status": standard["source"]["status"],
+                        "version": standard["source"].get("version"),
+                    },
+                })
+
     return {
         "pack_id": "hardware-standards-p0",
         "priority": HARDWARE_STANDARDS_PRIORITY,
         "detected_standards": detected,
         "detected_ids": [item["id"] for item in detected],
+        "related_standards": related_standards,
         "physical_hardware_focus": sorted({
             domain
             for item in detected
@@ -299,9 +396,30 @@ def _detect_structural_signatures(
         "SATA": r"\bsata\b",
         "SAS": r"\bsas\b",
         "NVME": r"\bnvme\b(?!\s*mi)",
+        "NVME_BASE": r"\bnvme base\b|\bnvm express base\b",
+        "NVME_NVM_COMMAND_SET": r"\bnvme nvm command set\b|\bnvm command set\b",
         "NVME_MI": r"\bnvme\s*mi\b|\bnvme management\b",
+        "ATA_ACS": r"\bata command set\b|\bata\b",
+        "SCSI": r"\bscsi\b|\bsmall computer system interface\b",
+        "SMART": r"\bsmart attributes\b|\bsmart log\b|\bsmart health\b|"
+        r"\bself monitoring analysis and reporting technology\b",
+        "SFF": r"\bsff specifications\b|\bsff 8[0-9]{3}\b|\bsff ta\b",
+        "SNIA": r"\bsnia dictionary\b|\bsnia storage dictionary\b",
+        "JEDEC_SSD_ENDURANCE": r"\bjedec ssd endurance\b|\bssd endurance\b|"
+        r"\bjesd 21[89]\b",
         "SD": r"\bsd card\b|\bsecure digital\b",
         "SDIO": r"\bsdio\b",
+        "ACPI_THERMAL": r"\bacpi thermal\b|\bacpi thermal zone\b",
+        "IPMI_SENSOR_DATA": r"\bipmi sensor data\b|\bsensor data record\b",
+        "REDFISH_THERMAL": r"\bredfish thermal\b|\bredfish thermal resource\b",
+        "PMBUS": r"\bpmbus\b|\bpower management bus\b",
+        "SMBUS": r"\bsmbus\b|\bsystem management bus\b",
+        "I2C": r"\bi2c\b|\bi²c\b|\binter integrated circuit\b",
+        "IEC_62368_1": r"\biec 62368 1\b|\ben 62368 1\b",
+        "80_PLUS": r"\b80 plus\b|\b80plus\b",
+        "ATX": r"\batx power supply\b|\batx power supply design guide\b",
+        "ATX12VO": r"\batx12vo\b|\batx 12 vo\b|\batx 12 volt only\b",
+        "ATX3": r"\batx 3(?: x)?\b|\batx3(?: x)?\b",
         "INTEL64_IA32": r"\bintel(?: 64| ia 32| x86 64)\b|\bia 32\b",
         "INTEL_OPT": r"\bintel optimization\b|\bintel tuning\b",
         "AMD64": r"\bamd64\b|\bamd 64\b",
@@ -338,6 +456,42 @@ def _detect_structural_signatures(
                 "matched_fields": [],
                 "matched_values": [context_text],
             })
+
+    pmbus_fields = {
+        "pmbus_command", "pmbus_command_code", "vout_mode", "read_vout",
+        "read_iout", "read_pout", "status_word", "pmbus_revision", "page",
+    }
+    if headers & pmbus_fields or (
+        re.search(context_patterns["PMBUS"], context_text)
+        and headers & {"voltage", "current", "power", "energy"}
+    ):
+        add(
+            "PMBUS",
+            pmbus_fields | {
+                "voltage", "current", "power", "energy", "temperature",
+                "fan_speed", "power_factor",
+            },
+        )
+
+    smbus_fields = {
+        "smbus_address", "smbus_device_address", "smbus_command",
+        "smbus_protocol", "pec", "smbus_status",
+    }
+    if headers & smbus_fields or (
+        re.search(context_patterns["SMBUS"], context_text)
+        and headers & {"device_address", "command", "protocol"}
+    ):
+        add("SMBUS", smbus_fields | {"device_address", "command", "protocol"})
+
+    i2c_fields = {
+        "i2c_address", "i2c_device_address", "i2c_register",
+        "i2c_bus_speed", "i2c_clock_frequency",
+    }
+    if headers & i2c_fields or (
+        re.search(context_patterns["I2C"], context_text)
+        and headers & {"device_address", "register", "bus_speed"}
+    ):
+        add("I2C", i2c_fields | {"device_address", "register", "bus_speed"})
 
     smbios_fields = {"smbios_structure_type", "structure_name", "structure_type"}
     smbios_types = set(values_by_header.get("smbios_structure_type", []))
@@ -389,6 +543,27 @@ def _detect_structural_signatures(
     ):
         add("ACPI", acpi_fields, matched_values=acpi_paths)
 
+    acpi_thermal_fields = {
+        "thermal_zone", "thermal_trip_point", "trip_point", "temperature",
+        "tmp", "crt", "psv", "hot", "acpi_thermal_zone", "object_type",
+        "resource_type", "acpi_object_path",
+    }
+    thermal_object_values = {
+        value
+        for field in {"object_type", "resource_type", "thermal_zone"}
+        for value in values_by_header.get(field, [])
+        if "thermal" in value or value in {"_tmp", "_crt", "_psv", "_hot"}
+    }
+    if thermal_object_values or (
+        headers & {"thermal_zone", "thermal_trip_point", "trip_point"}
+        and headers & {"acpi_object_path", "object_type", "resource_type"}
+    ):
+        add(
+            "ACPI_THERMAL",
+            acpi_thermal_fields | {"acpi_object_path", "object_type"},
+            matched_values=thermal_object_values,
+        )
+
     cim_fields = {
         "cim_namespace", "cim_class", "property_name", "property_value",
         "data_type",
@@ -402,6 +577,22 @@ def _detect_structural_signatures(
     }
     if "resource_uri" in headers and len(headers & redfish_fields) >= 3:
         add("REDFISH", redfish_fields)
+    redfish_thermal_values = {
+        value
+        for field in {"resource_type", "reading_type"}
+        for value in values_by_header.get(field, [])
+        if "thermal" in value or "temperature" in value
+    }
+    if (
+        "resource_uri" in headers
+        and {"reading", "reading_units", "reading_type"} <= headers
+        and redfish_thermal_values
+    ):
+        add(
+            "REDFISH_THERMAL",
+            redfish_fields | {"reading_type"},
+            matched_values=redfish_thermal_values,
+        )
 
     ipmi_fields = {
         "sensor_number", "sensor_type", "reading_value", "lower_critical",
@@ -413,6 +604,15 @@ def _detect_structural_signatures(
         and len(headers & ipmi_fields) >= 4
     ):
         add("IPMI", ipmi_fields)
+    if (
+        {"sensor_number", "sensor_type", "reading_value", "unit"} <= headers
+    ):
+        add("IPMI", ipmi_fields)
+        add(
+            "IPMI_SENSOR_DATA",
+            ipmi_fields | {"unit"},
+            matched_values=set(values_by_header.get("sensor_type", [])),
+        )
 
     pci_fields = {
         "pci_vendor_id", "pci_device_id", "pci_class_code",
@@ -575,6 +775,13 @@ def _detect_structural_signatures(
         "nvme_capacity", "nvme_smart_log",
     }
     nvme_semantic_fields = fields_for_prefix("attributes.nvme.")
+    nvme_base_semantic_fields = {
+        field
+        for target, source_headers in targets_by_header.items()
+        if target.startswith("attributes.nvme.")
+        and not target.startswith("attributes.nvme.mi.")
+        for field in source_headers
+    }
     nvme_semantic_fields = {
         field for field in nvme_semantic_fields
         if field not in fields_for_prefix("attributes.nvme.mi.")
@@ -733,6 +940,42 @@ def _detect_structural_signatures(
         "xmp_profile", "expo_profile",
     }
     memory_semantic_fields = fields_for_prefix("attributes.memory.")
+    explicit_memory_generation_evidence: dict[str, list[str]] = {}
+    for _, row in dataframe.head(100).iterrows():
+        row_text = " ".join(
+            _normalize(value)
+            for value in row.tolist()
+            if value is not None
+            and not (
+                pd.api.types.is_scalar(value)
+                and bool(pd.isna(value))
+            )
+        )
+        if not re.search(r"\b(memory|ram|dram|dimm)\b", row_text):
+            continue
+        for standard_id, pattern in (
+            ("DDR4", r"\bddr4\b"),
+            ("DDR5", r"\bddr5\b"),
+            ("DDR6", r"\bddr6\b"),
+        ):
+            if re.search(pattern, row_text):
+                explicit_memory_generation_evidence.setdefault(
+                    standard_id,
+                    [],
+                ).append(row_text)
+    for standard_id, matched_values in explicit_memory_generation_evidence.items():
+        evidence.setdefault(standard_id, []).append({
+            "basis": "structural_signature",
+            "matched_fields": sorted(
+                str(column)
+                for column in dataframe.columns
+                if re.search(
+                    r"\b(memory|ram|dram|dimm|device|sensor)\b",
+                    str(column),
+                )
+            ),
+            "matched_values": sorted(set(matched_values)),
+        })
     if headers & memory_fields or memory_semantic_fields:
         if "ddr4" in all_values:
             add("DDR4", memory_fields | memory_semantic_fields, matched_values={"ddr4"})
@@ -769,6 +1012,100 @@ def _detect_structural_signatures(
         if headers & {"expo", "amd_expo", "expo_profile"}:
             add("EXPO", {"expo", "amd_expo", "expo_profile"})
 
+    storage_semantic_fields = fields_for_prefix("attributes.storage.")
+    nvme_semantic_fields = fields_for_prefix("attributes.nvme.")
+    ata_semantic_fields = fields_for_prefix("attributes.ata.")
+    scsi_semantic_fields = fields_for_prefix("attributes.scsi.")
+    sff_semantic_fields = fields_for_prefix("attributes.sff.")
+    snia_semantic_fields = fields_for_prefix("attributes.snia.")
+
+    smart_targets = {
+        "attributes.storage.smart_attributes",
+        "attributes.storage.power_on_hours",
+        "attributes.storage.power_cycles",
+        "attributes.storage.percentage_used",
+        "attributes.storage.available_spare",
+        "attributes.storage.media_errors",
+        "attributes.storage.unsafe_shutdowns",
+        "attributes.storage.reallocated_sectors",
+        "attributes.storage.pending_sectors",
+    }
+    smart_fields = {
+        header
+        for target, source_headers in targets_by_header.items()
+        if target in smart_targets
+        for header in source_headers
+    }
+    if (
+        headers & smart_fields
+        and (
+            len(headers & smart_fields) >= 2
+            or bool(headers & {
+                header
+                for target, source_headers in targets_by_header.items()
+                if target == "attributes.storage.smart_attributes"
+                for header in source_headers
+            })
+        )
+    ):
+        add("SMART", smart_fields | storage_semantic_fields)
+
+    if (
+        headers & {
+            "nvme_controller_id", "nvme_namespace_id", "nvme_version",
+            "nvme_nqn", "nvme_firmware_revision",
+        }
+        or nvme_base_semantic_fields
+    ):
+        add("NVME_BASE", nvme_base_semantic_fields)
+    nvme_command_fields = {
+        header
+        for target, source_headers in targets_by_header.items()
+        if target in {
+            "attributes.nvme.command_set",
+            "attributes.nvme.command_opcode",
+            "attributes.nvme.command_name",
+        }
+        for header in source_headers
+    }
+    if headers & nvme_command_fields:
+        add("NVME_NVM_COMMAND_SET", nvme_command_fields)
+
+    ata_fields = {
+        "ata_version", "acs_version", "ata_command_set", "acs_command_set",
+        "ata_device_identify", "ata_smart_support",
+    }
+    if headers & ata_fields or ata_semantic_fields:
+        add("ATA_ACS", ata_fields | ata_semantic_fields)
+
+    scsi_fields = {
+        "scsi_peripheral_device_type", "peripheral_device_type",
+        "scsi_logical_unit", "logical_unit_number", "lun",
+        "scsi_sense_data", "sense_key", "sense_code",
+    }
+    if headers & scsi_fields or scsi_semantic_fields:
+        add("SCSI", scsi_fields | scsi_semantic_fields)
+
+    sff_fields = {
+        "sff_form_factor", "sff_connector", "sff_enclosure",
+        "storage_form_factor", "storage_connector", "storage_enclosure",
+    }
+    if headers & sff_fields or sff_semantic_fields:
+        add("SFF", sff_fields | sff_semantic_fields)
+
+    if snia_semantic_fields:
+        add("SNIA", snia_semantic_fields)
+
+    if (
+        headers & {
+            header
+            for target, source_headers in targets_by_header.items()
+            if target == "attributes.storage.tbw"
+            for header in source_headers
+        }
+    ):
+        add("JEDEC_SSD_ENDURANCE", storage_semantic_fields)
+
     phase_column = columns_by_name.get("phase")
     phases = set()
     if phase_column:
@@ -779,5 +1116,193 @@ def _detect_structural_signatures(
         } & {"SEC", "PEI", "DXE", "BDS", "RT"}
     if len(phases) >= 2:
         add("UEFI_PI", {"phase", "component", "responsibility"}, matched_values=phases)
+
+    safety_fields = {
+        field
+        for target, source_headers in targets_by_header.items()
+        if target in {
+            "attributes.power_thermal.safety_standard",
+            "attributes.power_thermal.safety_class",
+            "attributes.power_thermal.energy_source_class",
+        }
+        for field in source_headers
+    }
+    safety_values = {
+        value
+        for field, values in raw_values_by_header.items()
+        if field in safety_fields
+        for value in values
+        if re.search(r"\b(?:iec|en)\s*62368[\s-]*1\b", value, re.I)
+    }
+    if safety_values or headers & {"iec_62368_1", "iec_62368_1_certification"}:
+        add(
+            "IEC_62368_1",
+            safety_fields | {"iec_62368_1", "iec_62368_1_certification"},
+            matched_values=safety_values,
+        )
+
+    efficiency_tier_fields = {
+        field
+        for target, source_headers in targets_by_header.items()
+        if target in {
+            "attributes.power_thermal.efficiency_tier",
+            "attributes.power_thermal.certification_reference",
+        }
+        for field in source_headers
+    }
+    efficiency_tiers = {
+        value
+        for field, values in raw_values_by_header.items()
+        if field in efficiency_tier_fields
+        for value in values
+        if re.search(r"\b(?:80\s*plus|80plus)\b", value, re.I)
+    }
+    if efficiency_tiers or (
+        headers & {"80_plus_tier", "80_plus_level", "80_plus_certification"}
+    ):
+        add(
+            "80_PLUS",
+            efficiency_tier_fields
+            | {"80_plus_tier", "80_plus_level", "80_plus_certification"},
+            matched_values=efficiency_tiers,
+        )
+
+    atx_version_fields = {
+        field
+        for target, source_headers in targets_by_header.items()
+        if target == "attributes.power_thermal.atx_version"
+        for field in source_headers
+    }
+    if atx_version_fields or headers & {"atx_power_supply", "atx_version"}:
+        add("ATX", atx_version_fields | {"atx_power_supply", "atx_version"})
+    atx12vo_fields = {
+        field
+        for target, source_headers in targets_by_header.items()
+        if target == "attributes.power_thermal.atx12vo"
+        for field in source_headers
+    }
+    atx12vo_values = {
+        value
+        for field in atx12vo_fields
+        for value in values_by_header.get(field, [])
+    }
+    if atx12vo_fields or any(
+        "atx12vo" in value or "12 volt only" in value
+        for value in all_values
+    ):
+        add("ATX12VO", atx12vo_fields, matched_values=atx12vo_values)
+    excursion_fields = {
+        field
+        for target, source_headers in targets_by_header.items()
+        if target in {
+            "attributes.power_thermal.power_excursion",
+            "attributes.power_thermal.gpu_power_connector",
+        }
+        for field in source_headers
+    }
+    atx3_values = {
+        value
+        for field in atx_version_fields | excursion_fields
+        for value in values_by_header.get(field, [])
+        if re.search(r"\batx\s*3(?:\.[0-9])?\b|\b12v(?:hpwr|[- ]2x6)\b", value, re.I)
+    }
+    if atx3_values or (
+        headers & {"atx3", "atx_3", "power_excursion", "gpu_power_connector"}
+        and ("atx" in context_text or bool(excursion_fields))
+    ):
+        add("ATX3", atx_version_fields | excursion_fields, matched_values=atx3_values)
+
+    otel_fields = {
+        "metric_name", "metric_type", "temporality", "resource_attributes",
+        "scope_name", "schema_url",
+    }
+    if {"metric_name", "resource_attributes", "scope_name"} <= headers:
+        add("OTEL_HARDWARE", otel_fields)
+
+    hwmon_fields = {
+        header
+        for header in headers
+        if re.fullmatch(
+            r"(?:temp|in|fan|curr|power|energy)\d+_(?:input|label|alarm)",
+            header,
+        )
+    }
+    if hwmon_fields:
+        add("LINUX_HWMON", hwmon_fields)
+    sysfs_values = {
+        value
+        for value in all_values
+        if "/sys/class/hwmon/" in value or "/sys/devices/" in value
+    }
+    if sysfs_values:
+        add("LINUX_SYSFS", set(), matched_values=sysfs_values)
+
+    wmi_values = {
+        value for value in all_values
+        if re.search(r"\bwin32_[a-z0-9_]+", value)
+    }
+    wmi_fields = headers & {"namespace", "class", "instance", "property"}
+    if wmi_values or {"namespace", "class"} <= wmi_fields:
+        add(
+            "WINDOWS_WMI_CIM",
+            wmi_fields,
+            matched_values=wmi_values,
+        )
+
+    perf_counter_values = {
+        value for value in all_values
+        if re.search(r"\\[^\\]+\\[^\\]+", value)
+    }
+    perf_counter_fields = headers & {"counter_path", "counter_name", "counter"}
+    if perf_counter_values or "counter_path" in perf_counter_fields:
+        add(
+            "WINDOWS_PERF_COUNTERS",
+            perf_counter_fields,
+            matched_values=perf_counter_values,
+        )
+
+    lhm_fields = headers & {
+        "hardware", "identifier", "sensortype", "sensor_type", "parent",
+    }
+    if {"hardware", "identifier"} <= lhm_fields and (
+        "sensortype" in lhm_fields or "sensor_type" in lhm_fields
+    ):
+        add("LIBREHARDWAREMONITOR", lhm_fields)
+
+    sensor_report_fields = headers & {
+        "sensor", "sensor_name", "current", "minimum", "maximum", "average",
+    }
+    has_sensor_report_layout = (
+        bool({"current", "minimum", "maximum", "average"} <= sensor_report_fields)
+        and bool({"sensor", "sensor_name"} & sensor_report_fields)
+    )
+    if has_sensor_report_layout and "hwinfo" in context_text:
+        add("HWINFO_REPORT", sensor_report_fields)
+    if has_sensor_report_layout and "aida64" in context_text:
+        add("AIDA64_REPORT", sensor_report_fields)
+
+    prometheus_fields = headers & {
+        "metric_name", "metric_type", "labels", "value", "timestamp",
+    }
+    if {"metric_name", "labels", "value"} <= prometheus_fields:
+        add("PROMETHEUS", prometheus_fields)
+
+    schema_values = {
+        value
+        for field in {"schema", "schema_uri"}
+        for value in values_by_header.get(field, [])
+        if "json schema" in value or "json-schema" in value or "draft 2020 12" in value
+    }
+    if schema_values:
+        add("JSON_SCHEMA", {"schema", "schema_uri"}, matched_values=schema_values)
+    if "parquet" in context_text:
+        add("ARROW_PARQUET", set(), matched_values={"parquet"})
+
+    nvme_health_fields = headers & {
+        "available_spare", "percentage_used", "power_on_hours",
+        "power_cycles", "media_errors", "unsafe_shutdowns",
+    }
+    if len(nvme_health_fields) >= 3:
+        add("NVME_HEALTH_LOG", nvme_health_fields)
 
     return evidence

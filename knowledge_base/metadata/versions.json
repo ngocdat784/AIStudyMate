@@ -1,9 +1,9 @@
 {
   "pack_id": "hardwareai-knowledge-foundation",
-  "pack_version": "1.5.0",
+  "pack_version": "1.8.1",
   "schema_version": "1.0.0",
   "created_at": "2026-11-28",
-  "status": "ram_memory_foundation",
+  "status": "monitoring_telemetry_interoperability_foundation",
   "documents_embedded": false,
-  "notes": "Adds a bus/interface/connectivity foundation with original field metadata and structural detection only. Official specifications and third-party identifier datasets are not downloaded."
+  "notes": "Refines hardware sensor semantics, metadata propagation, unit compatibility, and evidence-based standards detection. OpenTelemetry hardware conventions are development-stage and versioned separately; official specifications and third-party source content are not downloaded."
 }
