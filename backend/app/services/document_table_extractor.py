@@ -191,6 +191,14 @@ def extract_document_tables_with_gemini(
         image_parts = _office_image_parts(content, extension)
         if not image_parts:
             return None
+    elif extension in {".png", ".jpg", ".jpeg"}:
+        try:
+            image_parts = [(Path(filename).name, _normalize_image(
+                Path(filename).name,
+                content,
+            ))]
+        except HTTPException:
+            raise
     else:
         return None
 

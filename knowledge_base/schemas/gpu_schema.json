@@ -9,7 +9,41 @@
     "memory_unit": {"type": ["string", "null"]},
     "temperature": {"type": ["number", "null"]},
     "temperature_unit": {"type": ["string", "null"]},
-    "utilization": {"type": ["number", "null"], "minimum": 0, "maximum": 100}
+    "utilization": {"type": ["number", "null"], "minimum": 0, "maximum": 100},
+    "architecture": {"type": ["string", "null"]},
+    "compute_units": {"type": ["integer", "null"], "minimum": 0},
+    "shader_cores": {"type": ["integer", "null"], "minimum": 0},
+    "cuda_cores": {"type": ["integer", "null"], "minimum": 0},
+    "tensor_cores": {"type": ["integer", "null"], "minimum": 0},
+    "rt_cores": {"type": ["integer", "null"], "minimum": 0},
+    "vram_capacity": {"type": ["string", "null"]},
+    "memory_bandwidth": {"type": ["string", "null"]},
+    "memory_bus_width": {"type": ["string", "null"]},
+    "gpu_clock": {"type": ["string", "null"]},
+    "power_limit": {"type": ["string", "null"]},
+    "ray_tracing_support": {"type": ["string", "null"]},
+    "ecosystems": {
+      "type": "object",
+      "properties": {
+        "vulkan": {"type": ["string", "null"]},
+        "directx": {"type": ["string", "null"]},
+        "opengl": {"type": ["string", "null"]},
+        "opencl": {"type": ["string", "null"]},
+        "cuda": {"type": ["string", "null"]},
+        "rocm": {"type": ["string", "null"]},
+        "oneapi": {"type": ["string", "null"]},
+        "spirv": {"type": ["string", "null"]}
+      },
+      "additionalProperties": true
+    },
+    "display": {
+      "type": "object",
+      "properties": {
+        "displayport": {"type": ["string", "null"]},
+        "hdmi": {"type": ["string", "null"]}
+      },
+      "additionalProperties": true
+    }
   },
   "additionalProperties": true
 }

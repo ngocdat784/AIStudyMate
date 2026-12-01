@@ -47,6 +47,35 @@ class HardwareStandardsTests(unittest.TestCase):
                 "NVME_MI",
                 "SD",
                 "SDIO",
+                "INTEL64_IA32",
+                "INTEL_OPT",
+                "AMD64",
+                "AMD_PPR",
+                "ACPI_CPU",
+                "CPUID",
+                "ARM_ARCH",
+                "RISCV",
+                "SPEC_CPU",
+                "GPU",
+                "VULKAN",
+                "DIRECTX",
+                "OPENGL",
+                "OPENCL",
+                "CUDA",
+                "ROCM",
+                "ONEAPI",
+                "SPIRV",
+                "DISPLAYPORT",
+                "HDMI",
+                "DDR4",
+                "DDR5",
+                "DDR6",
+                "LPDDR",
+                "GDDR",
+                "HBM",
+                "SPD",
+                "XMP",
+                "EXPO",
             },
         )
         self.assertTrue(
@@ -160,6 +189,101 @@ class HardwareStandardsTests(unittest.TestCase):
             set(usb_evidence["matched_values"]),
             {"USB 2.0", "USB 3.2", "USB4"},
         )
+
+    def test_detects_cpu_processor_architecture_fields(self):
+        dataframe = pd.DataFrame({
+            "Architecture": ["x86-64"],
+            "Microarchitecture": ["Zen 4"],
+            "Cores": [16],
+            "Threads": [32],
+            "Cache L1": ["1 MB"],
+            "Cache L2": ["16 MB"],
+            "Cache L3": ["64 MB"],
+            "Instruction Set": ["AVX2"],
+            "Base Frequency": ["3.7 GHz"],
+            "Boost Frequency": ["5.7 GHz"],
+            "TDP": ["170 W"],
+            "Package Power": ["185 W"],
+            "Thermal Limit": ["95 C"],
+            "NUMA Nodes": [2],
+            "Virtualization": ["AMD-V"],
+            "CPUID Vendor": ["AuthenticAMD"],
+            "CPUID Family": [25],
+            "CPUID Model": [97],
+            "CPUID Stepping": [2],
+            "CPUID Features": ["AVX2,SSE4.2"],
+        })
+        result = detect_hardware_standards(
+            dataframe,
+            text="CPU_AMD64",
+            structural_only=True,
+        )
+        detected = set(result["detected_ids"])
+        self.assertTrue({"AMD64", "CPUID"} <= detected)
+        profile = profile_hardware_dataframe(dataframe)
+        self.assertEqual(profile["unknown_fields"], [])
+
+    def test_detects_gpu_graphics_ecosystems_separately(self):
+        dataframe = pd.DataFrame({
+            "GPU Architecture": ["Ada Lovelace"],
+            "Compute Units": [142],
+            "Shader Cores": [18176],
+            "CUDA Cores": [18176],
+            "Tensor Cores": [568],
+            "RT Cores": [142],
+            "VRAM Capacity": ["24 GB"],
+            "Memory Bandwidth": ["960 GB/s"],
+            "Memory Bus Width": ["384-bit"],
+            "GPU Clock": ["2520 MHz"],
+            "Power Limit": ["450 W"],
+            "GPU Utilization": [72],
+            "GPU Temperature": ["67 C"],
+            "Ray Tracing Support": ["yes"],
+            "Vulkan Version": ["1.3"],
+            "DirectX Version": ["12"],
+            "CUDA Version": ["12.4"],
+            "ROCm Version": ["Unknown"],
+        })
+        result = detect_hardware_standards(
+            dataframe,
+            text="GPU_CUDA_Vulkan",
+            structural_only=True,
+        )
+        detected = set(result["detected_ids"])
+        self.assertTrue({"GPU", "VULKAN", "CUDA"} <= detected)
+        self.assertNotIn("ROCM", detected)
+        profile = profile_hardware_dataframe(dataframe)
+        self.assertEqual(profile["unknown_fields"], [])
+
+    def test_detects_memory_types_and_keeps_mhz_separate_from_mts(self):
+        dataframe = pd.DataFrame({
+            "Memory Type": ["DDR5"],
+            "Capacity": ["32 GB"],
+            "Module Count": [2],
+            "Data Rate": ["6400 MT/s"],
+            "Frequency": ["3200 MHz"],
+            "CAS Latency": [32],
+            "Timings": ["32-39-39-102"],
+            "Voltage": ["1.1 V"],
+            "Rank": [1],
+            "Channel": ["Dual"],
+            "ECC": ["No"],
+            "Unbuffered": ["Yes"],
+            "SPD Profile": ["JEDEC"],
+            "XMP Profile": ["Profile 1"],
+        })
+        result = detect_hardware_standards(
+            dataframe,
+            text="DDR5_SPD_XMP",
+            structural_only=True,
+        )
+        detected = set(result["detected_ids"])
+        self.assertTrue({"DDR5", "SPD", "XMP"} <= detected)
+        profile = profile_hardware_dataframe(dataframe)
+        mapping = profile["column_mapping"]
+        self.assertEqual(mapping["Data Rate"], "attributes.memory.data_rate")
+        self.assertEqual(mapping["Frequency"], "attributes.memory.frequency")
+        self.assertEqual(profile["unknown_fields"], [])
 
     def test_generic_identifiers_and_link_fields_do_not_claim_protocol(self):
         result = detect_hardware_standards(

@@ -1,5 +1,5 @@
 {
-  "version": "1.2.0",
+  "version": "1.5.0",
   "sources": [
     {"id": "dmtf_smbios", "name": "DMTF SMBIOS", "url": "https://www.dmtf.org/standards/smbios", "topics": ["SMBIOS"], "status": "catalogued_not_downloaded", "retrieved_at": null, "version": null},
     {"id": "dmtf_cim", "name": "DMTF CIM", "url": "https://www.dmtf.org/standards/cim", "topics": ["CIM"], "status": "catalogued_not_downloaded", "retrieved_at": null, "version": null},
@@ -13,6 +13,25 @@
     {"id": "nvm_express", "name": "NVM Express Specifications", "url": "https://nvmexpress.org/specifications/", "topics": ["NVMe", "NVMe-MI"], "status": "catalogued_not_downloaded", "retrieved_at": null, "version": null},
     {"id": "snia_storage", "name": "SNIA Technology Communities", "url": "https://www.snia.org/technology-communities", "topics": ["SAS", "storage"], "status": "catalogued_not_downloaded", "retrieved_at": null, "version": null},
     {"id": "sd_association", "name": "SD Association", "url": "https://www.sdcard.org/developers/", "topics": ["SD", "SDIO"], "status": "catalogued_not_downloaded", "retrieved_at": null, "version": null},
-    {"id": "intel_thunderbolt", "name": "Thunderbolt Technology", "url": "https://www.thunderbolttechnology.net/", "topics": ["Thunderbolt"], "status": "catalogued_not_downloaded", "retrieved_at": null, "version": null}
+    {"id": "intel_thunderbolt", "name": "Thunderbolt Technology", "url": "https://www.thunderbolttechnology.net/", "topics": ["Thunderbolt"], "status": "catalogued_not_downloaded", "retrieved_at": null, "version": null},
+    {"id": "intel_sdm", "name": "Intel Software Developer Manuals", "url": "https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html", "topics": ["Intel 64", "IA-32", "CPUID", "CPU architecture"], "status": "catalogued_not_downloaded", "retrieved_at": null, "version": null},
+    {"id": "intel_optimization", "name": "Intel Optimization Reference Manual", "url": "https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html", "topics": ["CPU optimization", "performance"], "status": "catalogued_not_downloaded", "retrieved_at": null, "version": null},
+    {"id": "amd_architecture", "name": "AMD Technical Documentation", "url": "https://www.amd.com/en/search/documentation/hub.html", "topics": ["AMD64", "PPR", "CPU architecture"], "status": "catalogued_not_downloaded", "retrieved_at": null, "version": null},
+    {"id": "arm_architecture", "name": "Arm Developer Documentation", "url": "https://developer.arm.com/documentation", "topics": ["ARM architecture", "AArch64"], "status": "catalogued_not_downloaded", "retrieved_at": null, "version": null},
+    {"id": "riscv_specifications", "name": "RISC-V Specifications", "url": "https://docs.riscv.org/", "topics": ["RISC-V ISA", "CPU architecture"], "status": "catalogued_not_downloaded", "retrieved_at": null, "version": null},
+    {"id": "spec_cpu", "name": "SPEC CPU2017", "url": "https://www.spec.org/cpu2017/", "topics": ["CPU benchmark methodology"], "status": "catalogued_not_downloaded", "retrieved_at": null, "version": null},
+    {"id": "khronos_vulkan", "name": "Khronos Vulkan Registry", "url": "https://registry.khronos.org/vulkan/", "topics": ["Vulkan", "graphics API"], "status": "catalogued_not_downloaded", "retrieved_at": null, "version": null},
+    {"id": "microsoft_directx", "name": "Microsoft DirectX Documentation", "url": "https://learn.microsoft.com/windows/win32/direct3d", "topics": ["DirectX", "graphics", "compute"], "status": "catalogued_not_downloaded", "retrieved_at": null, "version": null},
+    {"id": "khronos_opengl", "name": "Khronos OpenGL Registry", "url": "https://registry.khronos.org/OpenGL/", "topics": ["OpenGL", "graphics pipeline"], "status": "catalogued_not_downloaded", "retrieved_at": null, "version": null},
+    {"id": "khronos_opencl", "name": "Khronos OpenCL", "url": "https://www.khronos.org/opencl/", "topics": ["OpenCL", "GPU compute"], "status": "catalogued_not_downloaded", "retrieved_at": null, "version": null},
+    {"id": "nvidia_cuda", "name": "NVIDIA CUDA Documentation", "url": "https://docs.nvidia.com/cuda/", "topics": ["CUDA", "CUDA cores", "tensor cores"], "status": "catalogued_not_downloaded", "retrieved_at": null, "version": null},
+    {"id": "amd_rocm", "name": "AMD ROCm Documentation", "url": "https://rocm.docs.amd.com/", "topics": ["ROCm", "GPU compute"], "status": "catalogued_not_downloaded", "retrieved_at": null, "version": null},
+    {"id": "intel_oneapi", "name": "Intel oneAPI", "url": "https://www.intel.com/content/www/us/en/developer/tools/oneapi/overview.html", "topics": ["oneAPI", "heterogeneous compute"], "status": "catalogued_not_downloaded", "retrieved_at": null, "version": null},
+    {"id": "khronos_spirv", "name": "Khronos SPIR-V Registry", "url": "https://registry.khronos.org/SPIR-V/", "topics": ["SPIR-V", "intermediate representation"], "status": "catalogued_not_downloaded", "retrieved_at": null, "version": null},
+    {"id": "vesa_displayport", "name": "VESA Standards", "url": "https://vesa.org/standards/", "topics": ["DisplayPort", "display interface"], "status": "catalogued_not_downloaded", "retrieved_at": null, "version": null},
+    {"id": "hdmi_specifications", "name": "HDMI Specifications", "url": "https://www.hdmi.org/spec/index", "topics": ["HDMI", "display", "audio"], "status": "catalogued_not_downloaded", "retrieved_at": null, "version": null},
+    {"id": "jedec_memory", "name": "JEDEC Standards", "url": "https://www.jedec.org/standards-documents", "topics": ["DDR4", "DDR5", "DDR6", "LPDDR", "GDDR", "HBM", "SPD"], "status": "catalogued_not_downloaded", "retrieved_at": null, "version": null},
+    {"id": "intel_xmp", "name": "Intel XMP", "url": "https://www.intel.com/content/www/us/en/gaming/extreme-memory-profile-xmp.html", "topics": ["XMP", "memory profile"], "status": "catalogued_not_downloaded", "retrieved_at": null, "version": null},
+    {"id": "amd_expo", "name": "AMD EXPO", "url": "https://www.amd.com/en/products/processors/technologies/expo.html", "topics": ["EXPO", "memory profile"], "status": "catalogued_not_downloaded", "retrieved_at": null, "version": null}
   ]
 }

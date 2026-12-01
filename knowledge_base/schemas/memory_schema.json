@@ -5,11 +5,24 @@
   "properties": {
     "manufacturer": {"type": ["string", "null"]},
     "type": {"type": ["string", "null"]},
-    "capacity": {"type": ["number", "null"], "minimum": 0},
+    "capacity": {"type": ["number", "string", "null"], "minimum": 0},
     "capacity_unit": {"type": ["string", "null"]},
     "speed": {"type": ["number", "null"], "minimum": 0},
     "speed_unit": {"type": ["string", "null"]},
-    "ecc": {"type": ["boolean", "null"]}
+    "ecc": {"type": ["boolean", "null"]},
+    "module_count": {"type": ["integer", "null"], "minimum": 0},
+    "data_rate": {"type": ["string", "null"]},
+    "frequency": {"type": ["string", "null"]},
+    "cas_latency": {"type": ["integer", "null"], "minimum": 0},
+    "timings": {"type": ["string", "null"]},
+    "voltage": {"type": ["string", "null"]},
+    "rank": {"type": ["integer", "null"], "minimum": 0},
+    "channel": {"type": ["string", "null"]},
+    "registered": {"type": ["boolean", "null"]},
+    "unbuffered": {"type": ["boolean", "null"]},
+    "spd_profile": {"type": ["string", "null"]},
+    "xmp_profile": {"type": ["string", "null"]},
+    "expo_profile": {"type": ["string", "null"]}
   },
   "additionalProperties": true
 }

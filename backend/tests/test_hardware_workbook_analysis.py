@@ -5,6 +5,10 @@ from openpyxl import Workbook, load_workbook
 import pandas as pd
 
 from app.services.hardware_connectivity_analysis import analyze_connectivity_time_series
+from app.services.hardware_domain_validation import (
+    validate_bus_connectivity_data,
+    validate_memory_data,
+)
 from app.services.hardware_workbook_analysis import analyze_hardware_workbook
 
 
@@ -182,6 +186,142 @@ def _connectivity_workbook(
     return output.getvalue()
 
 
+def _cpu_workbook() -> bytes:
+    workbook = Workbook()
+    workbook.remove(workbook.active)
+    cpu = workbook.create_sheet("CPU_Inventory")
+    cpu.append([
+        "Processor_ID", "Architecture", "Microarchitecture", "Cores", "Threads",
+        "Cache_L1", "Cache_L2", "Cache_L3", "Instruction_Set",
+        "Base_Frequency", "Boost_Frequency", "TDP", "Package_Power",
+        "Thermal_Limit", "NUMA_Nodes", "Virtualization",
+    ])
+    cpu.append([
+        "CPU-01", "AMD64", "Zen 4", 16, 32, "1 MB", "16 MB", "64 MB",
+        "AMD64/AVX2", "3.7 GHz", "5.7 GHz", "170 W", "185 W",
+        "95 C", 2, "AMD-V",
+    ])
+    cpuid = workbook.create_sheet("CPUID")
+    cpuid.append([
+        "Processor_ID", "CPUID_Vendor", "CPUID_Family", "CPUID_Model",
+        "CPUID_Stepping", "CPUID_Features",
+    ])
+    cpuid.append([
+        "CPU-01", "AuthenticAMD", 25, 97, 2, "AVX2,SSE4.2",
+    ])
+    acpi = workbook.create_sheet("ACPI_Processor")
+    acpi.append(["Processor_ID", "P_State", "C_State", "Thermal_Limit", "Package_Power"])
+    acpi.append(["CPU-01", "P0", "C6", "95 C", "185 W"])
+    spec = workbook.create_sheet("SPEC_CPU")
+    spec.append(["Processor_ID", "SPEC_CPU_Benchmark", "SPEC_CPU_Score", "SPEC_CPU_Run_Count"])
+    spec.append(["CPU-01", "SPEC CPU 2017", 125.4, 3])
+    expected = workbook.create_sheet("Expected_Detection")
+    expected.append(["Test_ID", "Test_Description", "Expected_Result", "Priority"])
+    for index in range(1, 19):
+        expected.append([
+            f"T{index:02}",
+            f"CPU Phase 3 criterion {index}",
+            "Verify CPU processor analysis",
+            "P0",
+        ])
+    output = io.BytesIO()
+    workbook.save(output)
+    return output.getvalue()
+
+
+def _gpu_workbook() -> bytes:
+    workbook = Workbook()
+    workbook.remove(workbook.active)
+    gpu = workbook.create_sheet("GPU_Inventory")
+    gpu.append([
+        "GPU_ID", "GPU_Architecture", "Compute_Units", "Shader_Cores",
+        "CUDA_Cores", "Tensor_Cores", "RT_Cores", "VRAM_Capacity",
+        "Memory_Bandwidth", "Memory_Bus_Width", "GPU_Clock",
+        "Power_Limit", "GPU_Utilization", "GPU_Temperature",
+        "Ray_Tracing_Support",
+    ])
+    gpu.append([
+        "GPU-01", "Ada Lovelace", 142, 18176, 18176, 568, 142,
+        "24 GB", "960 GB/s", "384-bit", "2520 MHz", "450 W", 72,
+        "67 C", "yes",
+    ])
+    vulkan = workbook.create_sheet("Vulkan_API")
+    vulkan.append(["GPU_ID", "Vulkan_Version", "Feature_Set"])
+    vulkan.append(["GPU-01", "1.3", "Ray tracing"])
+    cuda = workbook.create_sheet("CUDA")
+    cuda.append(["GPU_ID", "CUDA_Version", "Compute_Capability", "CUDA_Cores"])
+    cuda.append(["GPU-01", "12.4", "8.9", 18176])
+    display = workbook.create_sheet("DisplayPort")
+    display.append(["GPU_ID", "DisplayPort_Version", "Lane_Count"])
+    display.append(["GPU-01", "2.1", 4])
+    expected = workbook.create_sheet("Expected_Detection")
+    expected.append(["Test_ID", "Test_Description", "Expected_Result", "Priority"])
+    for index in range(1, 19):
+        expected.append([
+            f"T{index:02}",
+            f"GPU Phase 4 criterion {index}",
+            "Verify GPU graphics analysis",
+            "P0",
+        ])
+    output = io.BytesIO()
+    workbook.save(output)
+    return output.getvalue()
+
+
+def _memory_workbook() -> bytes:
+    workbook = Workbook()
+    workbook.remove(workbook.active)
+    memory = workbook.create_sheet("DDR5_SPD")
+    memory.append([
+        "Memory Type", "Capacity", "Module Count", "Data Rate",
+        "Frequency", "CAS Latency", "Timings", "Voltage", "Rank",
+        "Channel", "ECC", "Registered", "Unbuffered", "SPD Profile",
+        "XMP Profile", "EXPO Profile",
+    ])
+    memory.append([
+        "DDR5", "32 GB", 2, "6400 MT/s", "3200 MHz", 32,
+        "32-39-39-102", "1.1 V", 1, "Dual", "No", "No", "Yes",
+        "JEDEC", "Profile 1", "Profile A",
+    ])
+    lpddr = workbook.create_sheet("LPDDR5")
+    lpddr.append(["Memory Type", "Data Rate", "Frequency", "Voltage"])
+    lpddr.append(["LPDDR5X", "8448 MT/s", "4224 MHz", "0.5 V"])
+    expected = workbook.create_sheet("Expected_Detection")
+    expected.append(["Test_ID", "Test_Description", "Expected_Result", "Priority"])
+    for index in range(1, 19):
+        expected.append([
+            f"T{index:02}",
+            f"Memory Phase 5 criterion {index}",
+            "Verify memory architecture analysis",
+            "P0",
+        ])
+    output = io.BytesIO()
+    workbook.save(output)
+    return output.getvalue()
+
+
+def _lane_width_workbook() -> bytes:
+    workbook = Workbook()
+    worksheet = workbook.active
+    worksheet.title = "PCIe_Topology"
+    worksheet.append([
+        "Device_Name",
+        "Max_Lane_Width",
+        "Negotiated_Lane_Width",
+    ])
+    for device_name, maximum, negotiated in (
+        ("GPU-01", "x16", "x16"),
+        ("NVME-CTRL-01", "x4", "x4"),
+        ("NIC-01", "x8", "x4"),
+        ("WIFI-01", "x1", "x1"),
+        ("OTHER-01", "x4", "x2"),
+    ):
+        worksheet.append([device_name, maximum, negotiated])
+    output = io.BytesIO()
+    workbook.save(output)
+    return output.getvalue()
+
+
 class HardwareWorkbookAnalysisTests(unittest.TestCase):
     def test_reads_sheets_independently_and_detects_phase_one_signatures(self):
         result = analyze_hardware_workbook(
@@ -344,6 +484,10 @@ class HardwareWorkbookAnalysisTests(unittest.TestCase):
             for item in result["standards_detection"].values()
             if item["detected"]
         ))
+        self.assertTrue(all(
+            item["evidence_validated"]
+            for item in result["hardware_standards"]["detected_standards"]
+        ))
         mapping_by_sheet = {
             item["source_sheet"]: item["column_mapping"]
             for item in result["hardware_workbook_analysis"]["sheet_profiles"]
@@ -394,6 +538,10 @@ class HardwareWorkbookAnalysisTests(unittest.TestCase):
         )
         report = result["hardware_workbook_analysis"]["test_report"]
         self.assertEqual(report["total_count"], 18)
+        self.assertTrue(all(
+            item["objective"] != "Expected_Detection criterion is missing"
+            for item in report["results"]
+        ))
         self.assertEqual(
             {item["test_id"] for item in report["results"]},
             {f"T{index:02}" for index in range(1, 19)},
@@ -427,6 +575,143 @@ class HardwareWorkbookAnalysisTests(unittest.TestCase):
             validation["quality_score"],
         )
 
+    def test_lane_width_accepts_x_prefix_and_reports_normalized_value(self):
+        result = analyze_hardware_workbook(
+            "HardwareAI_Phase2_Lane_Widths.xlsx",
+            _lane_width_workbook(),
+        )
+
+        assert result is not None
+        validation = result["hardware_domain_validation"]
+        lane_check = next(
+            check
+            for check in validation["checks"]
+            if check["field"] == "pcie.negotiated_lane_width"
+        )
+        self.assertEqual(lane_check["status"], "passed")
+        consistency = next(
+            check
+            for check in validation["checks"]
+            if check["field"] == "pcie.max_vs_negotiated_lane_width"
+        )
+        self.assertEqual(consistency["status"], "passed")
+        self.assertEqual(consistency["checked_values"], 5)
+        records = result["hardware_workbook_analysis"]["connectivity_analysis"]["records"]
+        self.assertEqual(
+            {record["normalized_max_lane_width"] for record in records},
+            {16, 8, 4, 1},
+        )
+
+    def test_memory_workbook_is_classified_and_separates_mhz_mts(self):
+        result = analyze_hardware_workbook(
+            "HardwareAI_Phase5_Memory_Test.xlsx",
+            _memory_workbook(),
+        )
+        assert result is not None
+        self.assertEqual(result["analysis_type"], "hardware_ram_memory")
+        detected = set(result["hardware_standards"]["detected_ids"])
+        self.assertTrue({"DDR5", "LPDDR", "SPD", "XMP", "EXPO"} <= detected)
+        profiles = {
+            profile["source_sheet"]: profile["column_mapping"]
+            for profile in result["hardware_workbook_analysis"]["sheet_profiles"]
+        }
+        self.assertEqual(
+            profiles["DDR5_SPD"]["Data Rate"],
+            "attributes.memory.data_rate",
+        )
+        self.assertEqual(
+            profiles["DDR5_SPD"]["Frequency"],
+            "attributes.memory.frequency",
+        )
+        validation = result["memory_validation"]
+        self.assertGreater(validation["assessed_values"], 0)
+        self.assertEqual(validation["invalid_rows_count"], 0)
+        report = result["hardware_workbook_analysis"]["test_report"]
+        self.assertEqual(report["total_count"], 18)
+
+    def test_gpu_graphics_workbook_is_classified_and_validated(self):
+        result = analyze_hardware_workbook(
+            "HardwareAI_Phase4_GPU_Graphics_Test.xlsx",
+            _gpu_workbook(),
+        )
+        assert result is not None
+        self.assertEqual(result["analysis_type"], "hardware_gpu_graphics")
+        detected = set(result["hardware_standards"]["detected_ids"])
+        self.assertTrue({"GPU", "VULKAN", "CUDA", "DISPLAYPORT"} <= detected)
+        self.assertNotIn("ROCM", detected)
+        profiles = {
+            profile["source_sheet"]: profile["column_mapping"]
+            for profile in result["hardware_workbook_analysis"]["sheet_profiles"]
+        }
+        self.assertEqual(
+            profiles["GPU_Inventory"]["VRAM_Capacity"],
+            "attributes.gpu.vram_capacity",
+        )
+        validation = result["gpu_graphics_validation"]
+        self.assertGreater(validation["assessed_values"], 0)
+        self.assertEqual(validation["invalid_rows_count"], 0)
+        report = result["hardware_workbook_analysis"]["test_report"]
+        self.assertEqual(report["total_count"], 18)
+
+    def test_cpu_processor_workbook_is_classified_and_validated(self):
+        result = analyze_hardware_workbook(
+            "HardwareAI_Phase3_CPU_Processor_Test.xlsx",
+            _cpu_workbook(),
+        )
+
+        assert result is not None
+        self.assertEqual(result["analysis_type"], "hardware_cpu_processor")
+        detected = set(result["hardware_standards"]["detected_ids"])
+        self.assertTrue({
+            "AMD64", "CPUID", "ACPI_CPU", "SPEC_CPU",
+        } <= detected)
+        profiles = {
+            profile["source_sheet"]: profile["column_mapping"]
+            for profile in result["hardware_workbook_analysis"]["sheet_profiles"]
+        }
+        self.assertEqual(
+            profiles["CPU_Inventory"]["Cores"],
+            "attributes.cpu_core_count",
+        )
+        self.assertEqual(
+            profiles["CPU_Inventory"]["Threads"],
+            "attributes.cpu.threads",
+        )
+        validation = result["cpu_processor_validation"]
+        self.assertIn("cpu_core_count", validation["checked_fields"])
+        self.assertGreater(validation["assessed_values"], 0)
+        self.assertEqual(validation["invalid_rows_count"], 0)
+        report = result["hardware_workbook_analysis"]["test_report"]
+        self.assertEqual(report["total_count"], 18)
+        self.assertTrue(all(
+            item["objective"] != "Expected_Detection criterion is missing"
+            for item in report["results"]
+        ))
+
+    def test_lane_comparison_without_values_is_not_evaluated(self):
+        validation = validate_bus_connectivity_data([
+            (
+                "PCIe_Link",
+                pd.DataFrame({
+                    "Max_Lane_Width": [None, None],
+                    "Negotiated_Lane_Width": [None, None],
+                }),
+                {
+                    "Max_Lane_Width": "attributes.pcie.max_lane_width",
+                    "Negotiated_Lane_Width": (
+                        "attributes.pcie.negotiated_lane_width"
+                    ),
+                },
+            )
+        ])
+        consistency = next(
+            check
+            for check in validation["checks"]
+            if check["field"] == "pcie.max_vs_negotiated_lane_width"
+        )
+        self.assertEqual(consistency["status"], "not_evaluated")
+        self.assertEqual(consistency["checked_values"], 0)
+
     def test_domain_validation_rejects_mismatched_m2_protocol_version(self):
         result = analyze_hardware_workbook(
             "HardwareAI_Phase2_Connectivity_Test.xlsx",
@@ -443,6 +728,40 @@ class HardwareWorkbookAnalysisTests(unittest.TestCase):
         report = result["hardware_workbook_analysis"]["test_report"]
         m2_test = next(item for item in report["results"] if item["test_id"] == "T06")
         self.assertEqual(m2_test["status"], "FAIL")
+
+    def test_cross_sheet_relationship_links_slot_controller_and_namespace(self):
+        workbook = Workbook()
+        workbook.remove(workbook.active)
+        topology = workbook.create_sheet("PCIe_Topology")
+        topology.append(["PCI_Address", "Root_Port", "Slot_ID", "Device_Name"])
+        topology.append(["0000:01:00.0", "RP-1", "SLOT-1", "NVME-CTRL-01"])
+        m2 = workbook.create_sheet("M2_Slot")
+        m2.append(["Slot_ID", "M.2 socket", "M.2 protocol", "Device_Name"])
+        m2.append(["SLOT-1", "M-Key", "NVMe", "NVME-CTRL-01"])
+        nvme = workbook.create_sheet("NVMe_Inventory")
+        nvme.append(["Device_Name", "Controller_ID", "Namespace_ID", "Serial_Number"])
+        nvme.append(["NVME-CTRL-01", "1", "1", "nvme-serial-1"])
+        output = io.BytesIO()
+        workbook.save(output)
+
+        result = analyze_hardware_workbook(
+            "HardwareAI_Relationship_Test.xlsx",
+            output.getvalue(),
+        )
+
+        assert result is not None
+        relationships = result["cross_sheet_relationships"]
+        self.assertGreater(relationships["relationship_count"], 0)
+        self.assertGreater(relationships["linked_row_pair_count"], 0)
+        self.assertTrue(any(
+            relationship["key_attribute"] in {
+                "pcie.slot_id",
+                "pcie.root_port",
+                "hardware.device_label",
+                "nvme.namespace_id",
+            }
+            for relationship in relationships["relationships"]
+        ))
 
     def test_keeps_unknown_fields_and_separates_product_id_from_product_name(self):
         result = analyze_hardware_workbook(

@@ -72,6 +72,10 @@ from app.services.hardware_comparison_service import (
     compare_hardware_periods,
 )
 from app.services.hardware_workbook_analysis import analyze_hardware_workbook
+from app.services.universal_file_intelligence import (
+    SUPPORTED_EXTENSIONS,
+    parse_universal_file,
+)
 from app.services.multi_file_service import (
     DATASET_CACHE_TTL_SECONDS,
     DatasetCacheCapacityError,
@@ -333,9 +337,6 @@ def _read_docx_hardware_tables(content: bytes) -> pd.DataFrame:
             continue
 
         headers = rows[0]
-        if not _has_production_column(headers):
-            continue
-
         dataframe = pd.DataFrame(
             rows[1:],
             columns=headers,
@@ -436,10 +437,10 @@ def _validate_hardware_filename(
     extension = Path(filename).suffix.lower()
     supported_extensions = {".csv", ".xlsx"}
     if allow_documents:
-        supported_extensions.update({".pdf", ".docx"})
+        supported_extensions.update(SUPPORTED_EXTENSIONS)
     if extension not in supported_extensions:
         supported_formats = (
-            "CSV, XLSX, PDF có bảng văn bản hoặc DOCX"
+            "CSV, XLSX, PDF, DOCX, JSON, XML, TXT, LOG, HTML, PNG, JPG hoặc Parquet"
             if allow_documents
             else "CSV hoặc XLSX"
         )
@@ -509,8 +510,27 @@ def _parse_hardware_content(
 
     dataframe: pd.DataFrame | None = None
     native_parse_error: Exception | None = None
+    universal_only_extensions = {
+        ".json", ".xml", ".txt", ".log", ".html", ".htm",
+        ".png", ".jpg", ".jpeg", ".parquet",
+    }
     try:
-        if extension == ".csv":
+        if extension in universal_only_extensions:
+            intelligence = parse_universal_file(
+                filename,
+                content,
+            )
+            frames = [
+                pd.DataFrame(frame["records"])
+                for frame in intelligence["frames"]
+                if frame["records"]
+            ]
+            if not frames:
+                raise ValueError(
+                    "File universal không chứa bảng hoặc dữ liệu có thể trích xuất."
+                )
+            dataframe = pd.concat(frames, ignore_index=True, sort=False)
+        elif extension == ".csv":
             dataframe = _read_csv_robust(content)
             logger.info(
                 "Parsed hardware CSV: filename=%s rows=%d columns=%d",
@@ -701,9 +721,9 @@ async def analyze_hardware(
             file.filename,
             allow_documents=True,
         )
+        content = await _read_upload_content(file)
         workbook_response = None
         if extension == ".xlsx":
-            content = await _read_upload_content(file)
             workbook_response = await run_in_threadpool(
                 analyze_hardware_workbook,
                 file.filename or "",
@@ -720,8 +740,10 @@ async def analyze_hardware(
                     allow_documents=True,
                 )
             else:
-                dataframe = await _read_hardware_upload(
-                    file,
+                dataframe = await run_in_threadpool(
+                    _parse_hardware_content,
+                    file.filename or "",
+                    content,
                     allow_documents=True,
                 )
             response = await run_in_threadpool(
@@ -744,6 +766,28 @@ async def analyze_hardware(
                     "Không thể tạo phản hồi theo prompt riêng. "
                     "Kết quả phân tích chính vẫn được giữ nguyên."
                 )
+        try:
+            response["universal_file_intelligence"] = parse_universal_file(
+                filename,
+                content,
+            )
+        except Exception as error:
+            logger.info(
+                "Universal file intelligence metadata unavailable for job: %s",
+                type(error).__name__,
+            )
+        try:
+            universal_intelligence = await run_in_threadpool(
+                parse_universal_file,
+                file.filename or "",
+                content,
+            )
+            response["universal_file_intelligence"] = universal_intelligence
+        except Exception as error:
+            logger.info(
+                "Universal file intelligence metadata unavailable: %s",
+                type(error).__name__,
+            )
         _save_hardware_history_safely(
             db,
             creator_user_id=user.id,
@@ -1302,7 +1346,7 @@ def export_hardware_report(
 async def analyze_hardware_multiple(
     files: list[UploadFile] = File(
         ...,
-        description="Upload 2–10 file CSV hoặc XLSX.",
+        description="Upload 2–10 file CSV, XLSX, PDF, DOCX, JSON, XML, TXT, LOG, HTML, PNG/JPG hoặc Parquet.",
         json_schema_extra={
             "items": {
                 "type": "string",
@@ -1354,6 +1398,7 @@ async def analyze_hardware_multiple(
                 _parse_hardware_content,
                 filename,
                 content,
+                allow_documents=True,
             )
         except HTTPException as error:
             if error.status_code == 413 and "Tổng dung lượng" in str(error.detail):

@@ -137,12 +137,33 @@ def classify_analysis_dataset(
         "PCI", "PCIE", "PCIE_CEM", "PCIE_M2", "USB", "THUNDERBOLT",
         "SATA", "SAS", "NVME", "NVME_MI", "SD", "SDIO",
     }
+    detected_cpu_ids = set(bus_standards["detected_ids"]) & {
+        "INTEL64_IA32", "INTEL_OPT", "AMD64", "AMD_PPR", "ACPI_CPU",
+        "CPUID", "ARM_ARCH", "RISCV", "SPEC_CPU",
+    }
+    detected_gpu_ids = set(bus_standards["detected_ids"]) & {
+        "GPU", "VULKAN", "DIRECTX", "OPENGL", "OPENCL", "CUDA",
+        "ROCM", "ONEAPI", "SPIRV", "DISPLAYPORT", "HDMI",
+    }
+    detected_memory_ids = set(bus_standards["detected_ids"]) & {
+        "DDR4", "DDR5", "DDR6", "LPDDR", "GDDR", "HBM",
+        "SPD", "XMP", "EXPO",
+    }
     manufacturing_fields = set().union(
         _ANALYSIS_REQUIREMENTS["production"][1],
         _ANALYSIS_REQUIREMENTS["quality"][1],
         _ANALYSIS_REQUIREMENTS["material"][1],
     )
     connectivity_only = bool(detected_bus_ids) and not bool(
+        field_set & manufacturing_fields
+    )
+    cpu_only = bool(detected_cpu_ids) and not bool(
+        field_set & manufacturing_fields
+    )
+    gpu_only = bool(detected_gpu_ids) and not bool(
+        field_set & manufacturing_fields
+    )
+    memory_only = bool(detected_memory_ids) and not bool(
         field_set & manufacturing_fields
     )
     domains = [
@@ -153,6 +174,12 @@ def classify_analysis_dataset(
     if hardware_profile["hardware_categories"]:
         domains.append("hardware")
     if connectivity_only:
+        domains = ["hardware"]
+    if cpu_only:
+        domains = ["hardware"]
+    if gpu_only:
+        domains = ["hardware"]
+    if memory_only:
         domains = ["hardware"]
 
     analyses: dict[str, dict[str, Any]] = {}
@@ -224,10 +251,66 @@ def classify_analysis_dataset(
             analyses[analysis]["not_applicable_reason"] = (
                 "The dataset is classified as hardware connectivity data."
             )
+    if cpu_only:
+        for analysis in (
+            "production",
+            "quality",
+            "machine",
+            "material",
+            "intelligence",
+            "root_cause",
+            "system_integration",
+            "predictive",
+        ):
+            analyses[analysis]["ready"] = False
+            analyses[analysis]["matched_fields"] = []
+            analyses[analysis]["not_applicable_reason"] = (
+                "The dataset is classified as CPU/processor architecture data."
+            )
+    if gpu_only:
+        for analysis in (
+            "production",
+            "quality",
+            "machine",
+            "material",
+            "intelligence",
+            "root_cause",
+            "system_integration",
+            "predictive",
+        ):
+            analyses[analysis]["ready"] = False
+            analyses[analysis]["matched_fields"] = []
+            analyses[analysis]["not_applicable_reason"] = (
+                "The dataset is classified as GPU/graphics data."
+            )
+    if memory_only:
+        for analysis in (
+            "production",
+            "quality",
+            "machine",
+            "material",
+            "intelligence",
+            "root_cause",
+            "system_integration",
+            "predictive",
+        ):
+            analyses[analysis]["ready"] = False
+            analyses[analysis]["matched_fields"] = []
+            analyses[analysis]["not_applicable_reason"] = (
+                "The dataset is classified as RAM/memory architecture data."
+            )
 
     return {
         "analysis_type": (
-            "hardware_connectivity" if connectivity_only else None
+            "hardware_connectivity"
+            if connectivity_only
+            else "hardware_cpu_processor"
+            if cpu_only
+            else "hardware_gpu_graphics"
+            if gpu_only
+            else "hardware_ram_memory"
+            if memory_only
+            else None
         ),
         "domain": (
             "hardware"

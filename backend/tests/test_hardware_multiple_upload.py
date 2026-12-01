@@ -508,16 +508,16 @@ class HardwareMultipleUploadTests(unittest.TestCase):
                     "files",
                     ("first.csv", b"Production\n10\n", "text/csv"),
                 ),
-                ("files", ("unsupported.json", b"{}", "application/json")),
+                ("files", ("unsupported.bin", b"{}", "application/octet-stream")),
             ],
         )
 
         self.assertEqual(response.status_code, 200)
         payload = response.json()
         self.assertEqual(payload["files_failed"], 1)
-        self.assertIn("unsupported.json", payload["file_reports"][1]["filename"])
+        self.assertIn("unsupported.bin", payload["file_reports"][1]["filename"])
         self.assertIn(
-            "Chỉ hỗ trợ file CSV hoặc XLSX",
+            "Chỉ hỗ trợ file",
             payload["file_reports"][1]["error"],
         )
 

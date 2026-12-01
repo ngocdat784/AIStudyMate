@@ -5,6 +5,8 @@ from typing import Any
 
 import pandas as pd
 
+from app.services.hardware_domain_validation import normalize_lane_width
+
 
 _LINK_FIELDS = {
     "pcie.generation": "generation",
@@ -21,6 +23,9 @@ _RELATIONSHIP_KEYS = {
     "nvme.serial_number",
     "nvme.controller_id",
     "pcie.m2.socket",
+    "pcie.slot_id",
+    "pcie.root_port",
+    "nvme.namespace_id",
 }
 _PLACEHOLDER_VALUES = {"", "-", "n/a", "na", "none", "null", "unknown"}
 _MAX_TIME_SERIES_POINTS = 500
@@ -83,14 +88,13 @@ def analyze_connectivity_links(
                 continue
             maximum = observed.get("max_lane_width")
             negotiated = observed.get("negotiated_lane_width")
-            try:
-                inconsistent = (
-                    maximum is not None
-                    and negotiated is not None
-                    and float(negotiated) > float(maximum)
-                )
-            except ValueError:
-                inconsistent = False
+            maximum_normalized = normalize_lane_width(maximum)
+            negotiated_normalized = normalize_lane_width(negotiated)
+            inconsistent = (
+                maximum_normalized is not None
+                and negotiated_normalized is not None
+                and negotiated_normalized > maximum_normalized
+            )
             links.append({
                 "source_sheet": sheet_name,
                 "source_row": int(row_index) + 1,
@@ -100,6 +104,16 @@ def analyze_connectivity_links(
                     else None
                 ),
                 **observed,
+                "raw_max_lane_width": observed.get("max_lane_width"),
+                "raw_negotiated_lane_width": observed.get(
+                    "negotiated_lane_width"
+                ),
+                "normalized_max_lane_width": normalize_lane_width(
+                    observed.get("max_lane_width")
+                ),
+                "normalized_negotiated_lane_width": normalize_lane_width(
+                    observed.get("negotiated_lane_width")
+                ),
                 "state": "inconsistent" if inconsistent else "observed",
             })
     return {
@@ -177,6 +191,57 @@ def analyze_cross_sheet_relationships(
                             "on the other side are treated as observations."
                         ),
                     })
+            for alias_source, alias_target in (
+                ("hardware.device_label", "nvme.controller_id"),
+                ("hardware.identifiers.device_id", "nvme.controller_id"),
+            ):
+                source_column = source_columns.get(alias_source)
+                target_column = target_columns.get(alias_target)
+                if (
+                    source_column not in source_df.columns
+                    or target_column not in target_df.columns
+                ):
+                    continue
+                source_values: dict[str, list[int]] = defaultdict(list)
+                target_values: dict[str, list[int]] = defaultdict(list)
+                for row_index, value in source_df[source_column].items():
+                    normalized = _clean_value(value)
+                    if normalized is not None:
+                        source_values[normalized.casefold()].append(
+                            int(row_index) + 1
+                        )
+                for row_index, value in target_df[target_column].items():
+                    normalized = _clean_value(value)
+                    if normalized is not None:
+                        target_values[normalized.casefold()].append(
+                            int(row_index) + 1
+                        )
+                matched_values = sorted(
+                    set(source_values) & set(target_values)
+                )
+                if not matched_values:
+                    continue
+                row_pairs = [
+                    {"source_row": source_row, "target_row": target_row}
+                    for value in matched_values
+                    for source_row in source_values[value]
+                    for target_row in target_values[value]
+                ]
+                relationships.append({
+                    "source_sheet": source_name,
+                    "target_sheet": target_name,
+                    "relationship_type": "shared_identifier",
+                    "key_attribute": alias_target,
+                    "source_column": source_column,
+                    "target_column": target_column,
+                    "matched_row_pairs": row_pairs,
+                    "match_count": len(row_pairs),
+                    "evidence_basis": (
+                        "Exact cross-domain identifier match between a hardware "
+                        "device label or storage device identifier and an NVMe "
+                        "controller ID."
+                    ),
+                })
             m2_protocol_column = source_columns.get("pcie.m2.protocol")
             if (
                 m2_protocol_column in source_df.columns
@@ -379,6 +444,9 @@ def analyze_connectivity_time_series(
         "series": series,
         "series_count": available_series_count,
         "point_count": point_count,
+        "timestamped_observation_count": sum(
+            len(item["points"]) for item in series
+        ),
         "status": "available" if available_series_count else "insufficient_data",
     }
 

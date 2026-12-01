@@ -1,5 +1,5 @@
 {
-  "version": "1.1.0",
+  "version": "1.2.0",
   "normalization": {
     "temperature": {
       "Cel": ["c", "°c", "degc", "celsius", "degree c", "degrees c"],
@@ -30,7 +30,8 @@
     "data_rate": {
       "GT/s": ["gt/s", "gigatransfers/s"],
       "Gb/s": ["gb/s", "gbit/s", "gigabits/s"],
-      "MB/s": ["mb/s", "mbyte/s", "megabytes/s"]
+      "MB/s": ["mb/s", "mbyte/s", "megabytes/s"],
+      "MT/s": ["mt/s", "megatransfers/s"]
     },
     "voltage": {
       "V": ["v", "volt", "volts"],

@@ -9,6 +9,7 @@ google-genai
 pypdf
 python-docx
 pandas
+pyarrow
 openpyxl
 reportlab>=4.2,<5
 SQLAlchemy>=2.0,<3.0

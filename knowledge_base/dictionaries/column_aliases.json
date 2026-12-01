@@ -1,5 +1,5 @@
 {
-  "version": "1.2.0",
+  "version": "1.5.0",
   "fields": {
     "Date": ["date", "production date", "work date", "inspection date", "manufacturing date", "ngày", "ngày sản xuất", "ngày kiểm tra"],
     "Product": ["product", "product name", "product code", "sản phẩm"],
@@ -22,12 +22,12 @@
     "attributes.firmware_version": ["firmware version", "uefi version", "uefi firmware version", "firmware revision", "firmware build", "fw build"],
     "attributes.secure_boot": ["secure boot", "secure_boot_state"],
     "attributes.cpu_model": ["cpu model", "processor", "processor name", "processor model", "cpu name"],
-    "attributes.cpu_core_count": ["cpu cores", "core count", "number of cores", "processor cores"],
+    "attributes.cpu_core_count": ["cpu cores", "core count", "cores", "number of cores", "processor cores", "Physical Cores"],
     "attributes.cpu_temperature": ["cpu temperature", "processor temperature", "cpu temp", "package temperature"],
     "attributes.gpu_model": ["gpu model", "graphics processor", "video controller", "graphics card"],
     "attributes.gpu_temperature": ["gpu temperature", "gpu temp"],
-    "attributes.memory_total": ["total memory", "installed memory", "physical memory", "memory capacity", "ram size"],
-    "attributes.memory_type": ["memory type", "ram type", "memory technology"],
+    "attributes.memory_total": ["total memory", "installed memory", "physical memory", "ram size"],
+    "attributes.memory_type": ["memory type", "Memory Type", "RAM Type", "DRAM Type", "memory technology"],
     "attributes.storage_model": ["storage model", "disk model", "drive model", "device model", "SATA device model"],
     "attributes.storage_capacity": ["storage capacity", "disk capacity", "drive capacity", "disk size"],
     "attributes.sensor_name": ["sensor name", "sensor", "sensor label"],
@@ -47,7 +47,7 @@
     "attributes.nvme.namespace_count_reported": ["Namespace Count Reported", "Reported Namespace Count"],
     "attributes.pcie.cem.revision": ["PCIe CEM revision", "CEM revision"],
     "attributes.pcie.cem.card_form_factor": ["PCIe card form factor", "Add-in card form factor"],
-    "attributes.pcie.cem.card_length_mm": ["PCIe card length mm", "PCIe card length (mm)"],
+    "attributes.pcie.cem.card_length_mm": ["PCIe card length mm", "PCIe card length (mm)", "Card_Length_mm"],
     "attributes.pcie.cem.card_height_mm": ["PCIe card height mm", "PCIe card height (mm)"],
     "attributes.pcie.cem.card_width_mm": ["PCIe card width mm", "PCIe card width (mm)"],
     "attributes.pcie.cem.edge_connector": ["PCIe edge connector", "Card edge connector"],
@@ -55,6 +55,8 @@
     "attributes.pcie.m2.key": ["M.2 key", "M.2 keying"],
     "attributes.pcie.m2.form_factor": ["M.2 form factor"],
     "attributes.pcie.m2.socket": ["M.2 socket", "M.2 socket ID"],
+    "attributes.pcie.slot_id": ["PCIe slot", "PCIe slot ID", "Slot ID", "Slot"],
+    "attributes.pcie.root_port": ["PCIe root port", "Root Port", "Root Port ID"],
     "attributes.pcie.m2.protocol": ["M.2 protocol", "M.2 interface protocol"],
     "attributes.pcie.m2.protocol_version": ["M.2 protocol version"],
     "attributes.usb.version": ["USB version", "USB specification", "USB spec", "bcdUSB"],
@@ -141,5 +143,68 @@
     "attributes.firmware.phase_artifact": ["firmware phase artifact"],
     "attributes.firmware.phase_stage": ["firmware phase stage"],
     "attributes.firmware.phase_classification": ["firmware phase classification"]
+    ,"attributes.cpu.architecture": ["Architecture", "CPU Architecture", "Processor Architecture"]
+    ,"attributes.cpu.microarchitecture": ["Microarchitecture", "CPU Microarchitecture", "Core Family"]
+    ,"attributes.cpu.threads": ["Threads", "Thread Count", "Logical CPUs", "Logical Processors"]
+    ,"attributes.cpu.cache_l1": ["Cache L1", "L1 Cache", "L1D/L1I Cache"]
+    ,"attributes.cpu.cache_l2": ["Cache L2", "L2 Cache"]
+    ,"attributes.cpu.cache_l3": ["Cache L3", "L3 Cache", "LLC"]
+    ,"attributes.cpu.instruction_set": ["Instruction Set", "ISA", "Supported ISA"]
+    ,"attributes.cpu.base_frequency": ["Base Frequency", "Base Clock", "Nominal Frequency"]
+    ,"attributes.cpu.boost_frequency": ["Boost Frequency", "Turbo Frequency", "Max Turbo Frequency"]
+    ,"attributes.cpu.tdp": ["TDP", "Thermal Design Power"]
+    ,"attributes.cpu.package_power": ["Package Power", "CPU Package Power", "Processor Power"]
+    ,"attributes.cpu.thermal_limit": ["Thermal Limit", "TJMax", "T Junction Max", "Temperature Limit"]
+    ,"attributes.cpu.numa_nodes": ["NUMA Nodes", "NUMA Node Count"]
+    ,"attributes.cpu.virtualization": ["Virtualization", "VT-x/AMD-V", "Hardware Virtualization"]
+    ,"attributes.cpu.cpuid.vendor": ["CPUID Vendor", "CPU Vendor"]
+    ,"attributes.cpu.cpuid.family": ["CPUID Family", "CPU Family"]
+    ,"attributes.cpu.cpuid.model": ["CPUID Model", "CPU Model Signature"]
+    ,"attributes.cpu.cpuid.stepping": ["CPUID Stepping", "CPU Stepping"]
+    ,"attributes.cpu.cpuid.features": ["CPUID Features", "CPU Feature Flags"]
+    ,"attributes.cpu.spec_benchmark": ["SPEC CPU Benchmark", "Benchmark", "Benchmark Name"]
+    ,"attributes.cpu.spec_score": ["SPEC CPU Score", "Benchmark Score", "Score"]
+    ,"attributes.cpu.spec_run_count": ["SPEC Run Count", "Benchmark Run Count"]
+    ,"attributes.gpu.architecture": ["GPU Architecture", "Graphics Architecture", "GPU Microarchitecture"]
+    ,"attributes.gpu.compute_units": ["Compute Units", "GPU Compute Units", "CUs"]
+    ,"attributes.gpu.shader_cores": ["Shader Cores", "Stream Processors", "Unified Shaders"]
+    ,"attributes.gpu.cuda_cores": ["CUDA Cores"]
+    ,"attributes.gpu.tensor_cores": ["Tensor Cores"]
+    ,"attributes.gpu.rt_cores": ["RT Cores", "Ray Tracing Cores"]
+    ,"attributes.gpu.vram_capacity": ["VRAM Capacity", "GPU Memory", "Video Memory", "VRAM"]
+    ,"attributes.gpu.memory_bandwidth": ["Memory Bandwidth", "GPU Memory Bandwidth"]
+    ,"attributes.gpu.memory_bus_width": ["Memory Bus Width", "VRAM Bus Width", "GPU Bus Width"]
+    ,"attributes.gpu.clock": ["GPU Clock", "Graphics Clock", "Boost Clock"]
+    ,"attributes.gpu.power_limit": ["Power Limit", "GPU Power Limit", "Board Power"]
+    ,"attributes.gpu.utilization": ["GPU Utilization", "Graphics Utilization"]
+    ,"attributes.gpu.ray_tracing_support": ["Ray Tracing Support", "Ray Tracing", "RT Support"]
+    ,"attributes.gpu.vulkan.version": ["Vulkan Version", "Vulkan API Version"]
+    ,"attributes.gpu.directx.version": ["DirectX Version", "DX Version"]
+    ,"attributes.gpu.directx.feature_level": ["DirectX Feature Level", "DX Feature Level"]
+    ,"attributes.gpu.opengl.version": ["OpenGL Version"]
+    ,"attributes.gpu.opencl.version": ["OpenCL Version"]
+    ,"attributes.gpu.cuda.version": ["CUDA Version", "CUDA Toolkit Version"]
+    ,"attributes.gpu.cuda.compute_capability": ["CUDA Compute Capability", "Compute Capability"]
+    ,"attributes.gpu.rocm.version": ["ROCm Version"]
+    ,"attributes.gpu.oneapi.toolkit": ["oneAPI Toolkit", "oneAPI Version"]
+    ,"attributes.gpu.spirv.version": ["SPIR-V Version"]
+    ,"attributes.gpu.displayport.version": ["DisplayPort Version", "DP Version"]
+    ,"attributes.gpu.displayport.lanes": ["DisplayPort Lanes", "DP Lane Count"]
+    ,"attributes.gpu.hdmi.version": ["HDMI Version"]
+    ,"attributes.memory_capacity": ["Memory Capacity", "Module Capacity", "Capacity"]
+    ,"attributes.memory.module_count": ["Module Count", "DIMM Count", "Memory Module Count"]
+    ,"attributes.memory.data_rate": ["Data Rate", "Data Rate MT/s", "Transfer Rate", "Rated Speed"]
+    ,"attributes.memory.frequency": ["Frequency", "Memory Frequency", "Base Frequency MHz", "Clock Frequency"]
+    ,"attributes.memory.cas_latency": ["CAS Latency", "CL", "CAS"]
+    ,"attributes.memory.timings": ["Timings", "Memory Timings", "CL-tRCD-tRP-tRAS"]
+    ,"attributes.memory.voltage": ["Voltage", "Memory Voltage", "DRAM Voltage", "VDD"]
+    ,"attributes.memory.rank": ["Rank", "Memory Rank", "Rank Count"]
+    ,"attributes.memory.channel": ["Channel", "Memory Channel", "Channel Count"]
+    ,"attributes.memory.ecc": ["ECC", "ECC Enabled", "Error Correction"]
+    ,"attributes.memory.registered": ["Registered", "RDIMM", "Registered DIMM"]
+    ,"attributes.memory.unbuffered": ["Unbuffered", "UDIMM", "Unbuffered DIMM"]
+    ,"attributes.memory.spd_profile": ["SPD Profile", "SPD", "Serial Presence Detect"]
+    ,"attributes.memory.xmp_profile": ["XMP Profile", "Intel XMP"]
+    ,"attributes.memory.expo_profile": ["EXPO Profile", "AMD EXPO"]
   }
 }

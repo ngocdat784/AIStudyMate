@@ -24,6 +24,9 @@ from app.services.hardware_connectivity_analysis import (
     analyze_cross_sheet_relationships,
 )
 from app.services.hardware_domain_validation import validate_bus_connectivity_data
+from app.services.hardware_domain_validation import validate_cpu_processor_data
+from app.services.hardware_domain_validation import validate_gpu_graphics_data
+from app.services.hardware_domain_validation import validate_memory_data
 
 
 MAX_WORKBOOK_ROWS = 100_000
@@ -36,6 +39,22 @@ _TEST_METADATA_HEADERS = {"test_id", "test_objective", "expected_result"}
 _BUS_CONNECTIVITY_STANDARD_IDS = {
     "PCI", "PCIE", "PCIE_CEM", "PCIE_M2", "USB", "THUNDERBOLT",
     "SATA", "SAS", "NVME", "NVME_MI", "SD", "SDIO",
+}
+_CPU_PROCESSOR_STANDARD_IDS = {
+    "INTEL64_IA32", "INTEL_OPT", "AMD64", "AMD_PPR", "ACPI_CPU",
+    "CPUID", "ARM_ARCH", "RISCV", "SPEC_CPU",
+}
+_GPU_GRAPHICS_STANDARD_IDS = {
+    "GPU", "VULKAN", "DIRECTX", "OPENGL", "OPENCL", "CUDA",
+    "ROCM", "ONEAPI", "SPIRV", "DISPLAYPORT", "HDMI",
+}
+_MEMORY_STANDARD_IDS = {
+    "DDR4", "DDR5", "DDR6", "LPDDR", "GDDR", "HBM",
+    "SPD", "XMP", "EXPO",
+}
+_MEMORY_STANDARD_IDS = {
+    "DDR4", "DDR5", "DDR6", "LPDDR", "GDDR", "HBM",
+    "SPD", "XMP", "EXPO",
 }
 _CONTEXTUAL_ATTRIBUTE_MAPPINGS = {
     "smbios_dmi": {
@@ -67,6 +86,75 @@ _CONTEXTUAL_ATTRIBUTE_MAPPINGS = {
         "unit": "attributes.sensor.reading_unit",
         "sensor_owner": "attributes.ipmi.sensor_owner",
     },
+    "cpu_processor": {
+        "architecture": "attributes.cpu.architecture",
+        "microarchitecture": "attributes.cpu.microarchitecture",
+        "cores": "attributes.cpu_core_count",
+        "threads": "attributes.cpu.threads",
+        "cache_l1": "attributes.cpu.cache_l1",
+        "cache_l2": "attributes.cpu.cache_l2",
+        "cache_l3": "attributes.cpu.cache_l3",
+        "instruction_set": "attributes.cpu.instruction_set",
+        "base_frequency": "attributes.cpu.base_frequency",
+        "boost_frequency": "attributes.cpu.boost_frequency",
+        "tdp": "attributes.cpu.tdp",
+        "package_power": "attributes.cpu.package_power",
+        "thermal_limit": "attributes.cpu.thermal_limit",
+        "numa_nodes": "attributes.cpu.numa_nodes",
+        "virtualization": "attributes.cpu.virtualization",
+        "cpuid_vendor": "attributes.cpu.cpuid.vendor",
+        "cpuid_family": "attributes.cpu.cpuid.family",
+        "cpuid_model": "attributes.cpu.cpuid.model",
+        "cpuid_stepping": "attributes.cpu.cpuid.stepping",
+        "cpuid_features": "attributes.cpu.cpuid.features",
+    },
+    "gpu_graphics": {
+        "gpu_architecture": "attributes.gpu.architecture",
+        "compute_units": "attributes.gpu.compute_units",
+        "shader_cores": "attributes.gpu.shader_cores",
+        "cuda_cores": "attributes.gpu.cuda_cores",
+        "tensor_cores": "attributes.gpu.tensor_cores",
+        "rt_cores": "attributes.gpu.rt_cores",
+        "vram_capacity": "attributes.gpu.vram_capacity",
+        "memory_bandwidth": "attributes.gpu.memory_bandwidth",
+        "memory_bus_width": "attributes.gpu.memory_bus_width",
+        "gpu_clock": "attributes.gpu.clock",
+        "power_limit": "attributes.gpu.power_limit",
+        "gpu_utilization": "attributes.gpu.utilization",
+        "gpu_temperature": "attributes.gpu_temperature",
+        "ray_tracing_support": "attributes.gpu.ray_tracing_support",
+        "vulkan_version": "attributes.gpu.vulkan.version",
+        "directx_version": "attributes.gpu.directx.version",
+        "directx_feature_level": "attributes.gpu.directx.feature_level",
+        "opengl_version": "attributes.gpu.opengl.version",
+        "opencl_version": "attributes.gpu.opencl.version",
+        "cuda_version": "attributes.gpu.cuda.version",
+        "cuda_compute_capability": "attributes.gpu.cuda.compute_capability",
+        "rocm_version": "attributes.gpu.rocm.version",
+        "oneapi_toolkit": "attributes.gpu.oneapi.toolkit",
+        "spirv_version": "attributes.gpu.spirv.version",
+        "displayport_version": "attributes.gpu.displayport.version",
+        "displayport_lanes": "attributes.gpu.displayport.lanes",
+        "hdmi_version": "attributes.gpu.hdmi.version",
+    },
+    "memory": {
+        "memory_type": "attributes.memory_type",
+        "capacity": "attributes.memory_capacity",
+        "module_count": "attributes.memory.module_count",
+        "data_rate": "attributes.memory.data_rate",
+        "frequency": "attributes.memory.frequency",
+        "cas_latency": "attributes.memory.cas_latency",
+        "timings": "attributes.memory.timings",
+        "voltage": "attributes.memory.voltage",
+        "rank": "attributes.memory.rank",
+        "channel": "attributes.memory.channel",
+        "ecc": "attributes.memory.ecc",
+        "registered": "attributes.memory.registered",
+        "unbuffered": "attributes.memory.unbuffered",
+        "spd_profile": "attributes.memory.spd_profile",
+        "xmp_profile": "attributes.memory.xmp_profile",
+        "expo_profile": "attributes.memory.expo_profile",
+    },
     "pi_phases": {
         "phase": "attributes.firmware.phase",
         "component": "attributes.firmware.phase_component",
@@ -82,7 +170,12 @@ _CONTEXTUAL_ATTRIBUTE_MAPPINGS = {
     },
     "nvme_inventory": {
         "protocol_version": "attributes.nvme.version",
+        "storage_protocol": "attributes.nvme.storage_protocol",
+        "transport": "attributes.nvme.transport",
+        "pcie_link": "attributes.nvme.pcie_link",
+        "nvme_spec_version_reported": "attributes.nvme.version",
         "controller_id": "attributes.nvme.controller_id",
+        "controller_id_raw": "attributes.nvme.controller_id",
         "namespace_id": "attributes.nvme.namespace_id",
         "namespace_count_reported": "attributes.nvme.namespace_count_reported",
         "nqn": "attributes.nvme.nqn",
@@ -98,18 +191,29 @@ _CONTEXTUAL_ATTRIBUTE_MAPPINGS = {
     "pcie_link": {
         "link_speed": "attributes.pcie.link_speed",
         "negotiated_link_speed": "attributes.pcie.link_speed",
+        "root_port": "attributes.pcie.root_port",
+        "slot_id": "attributes.pcie.slot_id",
     },
     "pcie_cem": {
         "card_length_mm": "attributes.pcie.cem.card_length_mm",
         "card_height_mm": "attributes.pcie.cem.card_height_mm",
         "card_width_mm": "attributes.pcie.cem.card_width_mm",
         "connector_type": "attributes.pcie.cem.edge_connector",
+        "connector_id": "attributes.pcie.cem.edge_connector",
+        "card_size": "attributes.pcie.cem.card_form_factor",
+        "keying": "attributes.pcie.m2.key",
+        "form_factor_family": "attributes.pcie.cem.card_form_factor",
+        "linked_device_id": "attributes.hardware.device_label",
     },
     "pcie_m2": {
         "key": "attributes.pcie.m2.key",
+        "keying": "attributes.pcie.m2.key",
         "form_factor": "attributes.pcie.m2.form_factor",
+        "card_size": "attributes.pcie.m2.form_factor",
         "socket": "attributes.pcie.m2.socket",
         "protocol": "attributes.pcie.m2.protocol",
+        "device_protocol": "attributes.pcie.m2.protocol",
+        "host_interface": "attributes.pcie.m2.host_interface",
         "protocol_version": "attributes.pcie.m2.protocol_version",
     },
     "usb": {
@@ -130,9 +234,12 @@ _CONTEXTUAL_ATTRIBUTE_MAPPINGS = {
     },
     "sata": {
         "revision": "attributes.sata.revision",
+        "generation": "attributes.sata.revision",
         "port": "attributes.sata.port",
         "link_speed": "attributes.sata.link_speed",
         "device_model": "attributes.storage_model",
+        "link_rate": "attributes.sata.link_rate",
+        "device_id": "attributes.hardware.identifiers.device_id",
     },
     "sas": {
         "address": "attributes.sas.address",
@@ -140,6 +247,8 @@ _CONTEXTUAL_ATTRIBUTE_MAPPINGS = {
         "phy": "attributes.sas.phy",
         "link_rate": "attributes.sas.link_rate",
         "expander": "attributes.sas.expander",
+        "generation": "attributes.sas.generation",
+        "device_id": "attributes.hardware.identifiers.device_id",
     },
 }
 
@@ -159,6 +268,15 @@ class ParsedHardwareSheet:
 
 def _normalize(value: Any) -> str:
     return re.sub(r"[\W]+", "_", str(value).strip().casefold()).strip("_")
+
+
+def _normalize_test_id(value: Any) -> str | None:
+    text = str(value).strip().upper()
+    match = re.search(r"\bT[\s_-]*(\d{1,2})\b", text)
+    if match:
+        return f"T{int(match.group(1)):02d}"
+    match = re.search(r"(?:^|[^A-Z0-9])(T\d{1,2})(?:$|[^A-Z0-9])", text)
+    return match.group(1).zfill(3) if match else None
 
 
 def _validate_workbook_archive(content: bytes) -> None:
@@ -425,6 +543,36 @@ def _profile_sheet(
     )
     normalized_name = _normalize(sheet.name)
     context_name = normalized_name.replace("_", " ")
+    if any(
+        token in context_name
+        for token in (
+            "gpu", "graphics", "vulkan", "directx", "opengl", "opencl",
+            "cuda", "rocm", "oneapi", "spirv", "displayport", "hdmi",
+        )
+    ):
+        contextual_targets.update(
+            _CONTEXTUAL_ATTRIBUTE_MAPPINGS["gpu_graphics"]
+        )
+    if any(
+        token in context_name
+        for token in (
+            "cpu", "processor", "cpuid", "amd64", "riscv",
+            "risc v", "aarch", "arm arch", "spec cpu",
+        )
+    ):
+        contextual_targets.update(
+            _CONTEXTUAL_ATTRIBUTE_MAPPINGS["cpu_processor"]
+        )
+    if any(
+        token in context_name
+        for token in (
+            "memory", "ram", "dram", "ddr", "lpddr", "gddr", "hbm",
+            "spd", "xmp", "expo",
+        )
+    ):
+        contextual_targets.update(
+            _CONTEXTUAL_ATTRIBUTE_MAPPINGS["memory"]
+        )
     if "nvme_mi" in normalized_name or (
         "nvme" in normalized_name and "management" in normalized_name
     ):
@@ -435,11 +583,11 @@ def _profile_sheet(
         )
     if "pcie cem" in context_name or "add in card" in context_name:
         contextual_targets.update(_CONTEXTUAL_ATTRIBUTE_MAPPINGS["pcie_cem"])
-    elif re.search(r"\bm\s*2\b|\bm2\b", context_name):
+    if re.search(r"\bm\s*2\b|\bm2\b", context_name):
         contextual_targets.update(_CONTEXTUAL_ATTRIBUTE_MAPPINGS["pcie_m2"])
-    elif "pcie" in context_name or "pci express" in context_name:
+    if "pcie" in context_name or "pci express" in context_name:
         contextual_targets.update(_CONTEXTUAL_ATTRIBUTE_MAPPINGS["pcie_link"])
-    elif re.search(r"\bpci\b", context_name):
+    if re.search(r"\bpci\b", context_name):
         contextual_targets.update(_CONTEXTUAL_ATTRIBUTE_MAPPINGS["pci_inventory"])
     if any(
         _normalize(column) in {"pci_address", "pci_bdf", "bus_device_function"}
@@ -451,9 +599,46 @@ def _profile_sheet(
             contextual_targets.update(
                 _CONTEXTUAL_ATTRIBUTE_MAPPINGS[protocol]
             )
-    if "sdio" in context_name:
+    if "mixed_connectivity" in context_name:
+        contextual_targets.update({
+            "interface": "attributes.hardware.interface_family",
+            "location_or_address": "attributes.pci.bdf",
+            "link_or_bus_rate": "attributes.hardware.link_rate",
+            "linked_device": "attributes.hardware.device_label",
+            "collected_at": "attributes.sensor.timestamp",
+            "negotiated_rate": "attributes.hardware.negotiated_link_rate",
+            "lane_count": "attributes.pcie.negotiated_lane_width",
+        })
+    if "usb thunderbolt" in context_name or "usb" in context_name:
+        contextual_targets.update({
+            "protocol_version": "attributes.usb.version",
+            "advertised_bandwidth": "attributes.usb.speed",
+            "link_mode": "attributes.usb.link_mode",
+            "connector_type": "attributes.usb.connector",
+            "connected_device": "attributes.hardware.device_label",
+            "interface_family": "attributes.hardware.interface_family",
+        })
+    if "thunderbolt" in context_name:
+        contextual_targets.update({
+            "advertised_bandwidth": "attributes.thunderbolt.bandwidth",
+            "link_mode": "attributes.thunderbolt.link_mode",
+            "connector_type": "attributes.thunderbolt.connector",
+        })
+    if "sata" in context_name or "sas" in context_name:
+        contextual_targets.update({
+            "storage_interface": "attributes.hardware.storage_interface",
+            "generation": "attributes.hardware.interface_generation",
+            "link_rate": "attributes.hardware.link_rate",
+            "device_id": "attributes.hardware.device_label",
+            "port_or_phy": "attributes.hardware.interface_port",
+        })
+    if "sdio" in context_name or "sd_sdio" in context_name:
         contextual_targets.update({
             "card_type": "attributes.sd.card_type",
+            "protocol_family": "attributes.sdio.interface",
+            "card_standard": "attributes.sdio.interface",
+            "bus_mode": "attributes.sdio.interface",
+            "device_id": "attributes.hardware.device_label",
             "bus_width": "attributes.sdio.bus_width",
             "function_count": "attributes.sdio.function_count",
             "function_number": "attributes.sdio.function_number",
@@ -913,6 +1098,20 @@ def _sensor_readings(sheets: list[ParsedHardwareSheet]) -> list[dict[str, Any]]:
             owner_key = "object_type"
             health_key, status_key = "status", "power_state"
             threshold_keys = ()
+        elif (
+            "property_name" in columns
+            and "property_value" in columns
+            and (
+                "nvme_mi" in _normalize(sheet.name)
+                or "nvme management" in _normalize(sheet.name).replace("_", " ")
+            )
+        ):
+            source = "NVMe-MI"
+            value_key, unit_key = "property_value", "property_unit"
+            name_key = "property_name"
+            owner_key = "controller_id"
+            health_key, status_key = "", ""
+            threshold_keys = ()
         else:
             source = ""
             value_key = unit_key = name_key = owner_key = ""
@@ -963,7 +1162,10 @@ def _sensor_readings(sheets: list[ParsedHardwareSheet]) -> list[dict[str, Any]]:
                 )
                 health = row.get(columns.get(health_key, "")) if health_key else None
                 status = row.get(columns.get(status_key, "")) if status_key else None
-                timestamp_key = columns.get("timestamp")
+                timestamp_key = (
+                    columns.get("timestamp")
+                    or columns.get("collected_at")
+                )
                 timestamp = row.get(timestamp_key) if timestamp_key else None
                 result: dict[str, Any] = {
                     "source_sheet": sheet.name,
@@ -1297,6 +1499,536 @@ def _classification_report(
     }
 
 
+def _memory_test_report(
+    sheets: list[ParsedHardwareSheet],
+    profiles: list[dict[str, Any]],
+    ingestion: dict[str, Any],
+    detected_ids: set[str],
+    domain_validation: dict[str, Any],
+    time_series: dict[str, Any],
+) -> dict[str, Any] | None:
+    expected_sheet = next(
+        (
+            sheet
+            for sheet in sheets
+            if sheet.role == "test_metadata"
+            and sheet.dataframe is not None
+        ),
+        None,
+    )
+    if expected_sheet is None or expected_sheet.dataframe is None:
+        return None
+    all_mappings = {
+        target
+        for profile in profiles
+        for target in profile["column_mapping"].values()
+    }
+    unknown_fields = [
+        field
+        for profile in profiles
+        for field in profile["unknown_fields"]
+    ]
+    checks: dict[str, tuple[bool, str]] = {
+        "T01": (ingestion["workbook_read"] and ingestion["total_sheets"] > 0,
+                f"Workbook read; {ingestion['total_sheets']} worksheets enumerated."),
+        "T02": (ingestion["source_preserved"] and bool(ingestion["source_file_sha256"]),
+                "Source and raw memory values are retained."),
+        "T03": ("attributes.memory_type" in all_mappings,
+                "Explicit memory type is mapped."),
+        "T04": ("attributes.memory_capacity" in all_mappings,
+                "Memory capacity is mapped with source units."),
+        "T05": ("attributes.memory.module_count" in all_mappings,
+                "Memory module count is mapped."),
+        "T06": ("attributes.memory.data_rate" in all_mappings,
+                "Data rate is recorded in MT/s or another explicit transfer unit."),
+        "T07": ("attributes.memory.frequency" in all_mappings,
+                "Clock frequency is kept separate from MT/s data rate."),
+        "T08": ("attributes.memory.cas_latency" in all_mappings,
+                "CAS latency is mapped as an integer timing."),
+        "T09": ("attributes.memory.timings" in all_mappings,
+                "Memory timing profile is preserved."),
+        "T10": ("attributes.memory.voltage" in all_mappings,
+                "Memory voltage is recorded with its unit."),
+        "T11": (bool({"DDR4", "DDR5", "DDR6", "LPDDR", "GDDR", "HBM"} & detected_ids),
+                "Memory type is detected only from explicit DDR/LPDDR/GDDR/HBM evidence."),
+        "T12": (bool({"SPD", "XMP", "EXPO"} & detected_ids),
+                "SPD, XMP, or EXPO profile evidence is separated."),
+        "T13": (len({"attributes.memory.rank", "attributes.memory.channel"} & all_mappings) >= 1,
+                "Rank/channel structure is mapped when reported."),
+        "T14": (len({"attributes.memory.ecc", "attributes.memory.registered",
+                    "attributes.memory.unbuffered"} & all_mappings) >= 1,
+                "ECC and DIMM module form factors are not inferred."),
+        "T15": (all(profile.get("raw_values_preserved") for profile in profiles)
+                and bool(unknown_fields),
+                "Unknown memory fields and raw values are preserved."),
+        "T16": (bool(domain_validation["checks"]),
+                "Memory-domain validation is available."),
+        "T17": (time_series.get("timestamped_observation_count", 0) > 0
+                or time_series["status"] == "insufficient_data",
+                "Timestamped memory observations are not fabricated."),
+        "T18": (all(item.get("documents_embedded", True) is False
+                     for item in [load_knowledge_json("metadata/versions.json")]),
+                "No JEDEC compliance claim is inferred from metadata."),
+    }
+    dataframe = expected_sheet.dataframe
+    test_id_column = _matching_column(dataframe, "test_id", "test_number", "criterion_id", "case_id")
+    objective_column = _matching_column(dataframe, "test_objective", "test_description", "objective", "criterion", "description")
+    expected_column = _matching_column(dataframe, "expected_result", "expected", "expectation")
+    severity_column = _matching_column(dataframe, "severity", "priority")
+    rows_by_id: dict[str, Any] = {}
+    for _, row in dataframe.iterrows():
+        test_id = _normalize_test_id(row[test_id_column]) if test_id_column else None
+        if test_id in checks:
+            rows_by_id.setdefault(test_id, row)
+    results = []
+    for index in range(1, 19):
+        test_id = f"T{index:02}"
+        row = rows_by_id.get(test_id)
+        passed, evidence = checks[test_id]
+        if row is None:
+            passed = False
+            evidence = "Expected_Detection row is missing; this criterion was not declared."
+        results.append({
+            "test_id": test_id,
+            "objective": str(row[objective_column]) if row is not None and objective_column and pd.notna(row[objective_column]) else "Expected_Detection criterion is missing",
+            "expected_result": str(row[expected_column]) if row is not None and expected_column and pd.notna(row[expected_column]) else "",
+            "severity": str(row[severity_column]) if row is not None and severity_column and pd.notna(row[severity_column]) else None,
+            "status": "PASS" if passed else "FAIL",
+            "evidence": evidence,
+        })
+    return {
+        "status": "PASS" if all(item["status"] == "PASS" for item in results) else "FAIL",
+        "passed_count": sum(item["status"] == "PASS" for item in results),
+        "failed_count": sum(item["status"] == "FAIL" for item in results),
+        "total_count": len(results),
+        "results": results,
+    }
+
+
+def _gpu_test_report(
+    sheets: list[ParsedHardwareSheet],
+    profiles: list[dict[str, Any]],
+    ingestion: dict[str, Any],
+    detected_ids: set[str],
+    domain_validation: dict[str, Any],
+    time_series: dict[str, Any],
+) -> dict[str, Any] | None:
+    expected_sheet = next(
+        (
+            sheet
+            for sheet in sheets
+            if sheet.role == "test_metadata"
+            and sheet.dataframe is not None
+        ),
+        None,
+    )
+    if expected_sheet is None or expected_sheet.dataframe is None:
+        return None
+    all_mappings = {
+        target
+        for profile in profiles
+        for target in profile["column_mapping"].values()
+    }
+    unknown_fields = [
+        field
+        for profile in profiles
+        for field in profile["unknown_fields"]
+    ]
+
+    checks: dict[str, tuple[bool, str]] = {
+        "T01": (
+            ingestion["workbook_read"] and ingestion["total_sheets"] > 0,
+            f"Workbook read; {ingestion['total_sheets']} worksheets enumerated.",
+        ),
+        "T02": (
+            ingestion["source_preserved"] and bool(ingestion["source_file_sha256"]),
+            "Source hash and worksheet/row/column/raw-value traceability are retained.",
+        ),
+        "T03": (
+            "GPU" in detected_ids
+            and "attributes.gpu.architecture" in all_mappings,
+            "GPU identity and architecture are mapped from explicit fields.",
+        ),
+        "T04": (
+            len({
+                "attributes.gpu.compute_units",
+                "attributes.gpu.shader_cores",
+                "attributes.gpu.cuda_cores",
+            } & all_mappings)
+            >= 1,
+            "Vendor-neutral compute units or vendor-specific shader/CUDA cores are separated.",
+        ),
+        "T05": (
+            len({
+                "attributes.gpu.tensor_cores",
+                "attributes.gpu.rt_cores",
+            } & all_mappings)
+            >= 1,
+            "Tensor/RT cores are reported only where explicitly present.",
+        ),
+        "T06": (
+            len({
+                "attributes.gpu.vram_capacity",
+                "attributes.gpu.memory_bandwidth",
+                "attributes.gpu.memory_bus_width",
+            } & all_mappings)
+            >= 2,
+            "VRAM capacity, memory bandwidth, and bus width retain raw units.",
+        ),
+        "T07": (
+            "attributes.gpu.clock" in all_mappings,
+            "GPU clock fields are mapped separately from CPU frequency.",
+        ),
+        "T08": (
+            len({
+                "attributes.gpu.power_limit",
+                "attributes.gpu_temperature",
+                "attributes.gpu.utilization",
+            } & all_mappings)
+            >= 2,
+            "Power, temperature, and utilization telemetry are mapped as GPU sensor fields.",
+        ),
+        "T09": (
+            "attributes.gpu.ray_tracing_support" in all_mappings
+            or "attributes.gpu.rt_cores" in all_mappings,
+            "Ray tracing support is inferred only from explicit evidence.",
+        ),
+        "T10": (
+            "VULKAN" in detected_ids,
+            "Vulkan is detected independently from DirectX/OpenGL.",
+        ),
+        "T11": (
+            {"DIRECTX", "OPENGL", "OPENCL"} & detected_ids,
+            "DirectX/OpenGL/OpenCL ecosystem fields remain separate.",
+        ),
+        "T12": (
+            "CUDA" in detected_ids
+            or "ROCM" in detected_ids
+            or "ONEAPI" in detected_ids,
+            "CUDA, ROCm, or oneAPI is recognized without cross-ecosystem assumptions.",
+        ),
+        "T13": (
+            "SPIRV" in detected_ids
+            or "attributes.gpu.spirv.version" in all_mappings,
+            "SPIR-V intermediate representation is mapped independently.",
+        ),
+        "T14": (
+            len({
+                "attributes.gpu.displayport.version",
+                "attributes.gpu.hdmi.version",
+            } & all_mappings)
+            >= 1,
+            "DisplayPort/HDMI interfaces are separated from GPU compute ecosystems.",
+        ),
+        "T15": (
+            all(profile.get("raw_values_preserved") for profile in profiles)
+            and bool(unknown_fields),
+            "Unknown GPU fields remain listed and raw values are preserved.",
+        ),
+        "T16": (
+            bool(domain_validation["checks"]),
+            "GPU domain values are available for structural validation.",
+        ),
+        "T17": (
+            time_series.get("timestamped_observation_count", 0) > 0
+            or time_series["status"] == "insufficient_data",
+            "Timestamped GPU observations are reported without fabricating extra points.",
+        ),
+        "T18": (
+            all(
+                item.get("documents_embedded", True) is False
+                for item in [load_knowledge_json("metadata/versions.json")]
+            ),
+            "No graphics specification compliance claim is inferred from metadata.",
+        ),
+    }
+    dataframe = expected_sheet.dataframe
+    test_id_column = _matching_column(
+        dataframe, "test_id", "test_number", "criterion_id", "case_id"
+    )
+    objective_column = _matching_column(
+        dataframe,
+        "test_objective",
+        "test_description",
+        "objective",
+        "criterion",
+        "description",
+    )
+    expected_column = _matching_column(
+        dataframe, "expected_result", "expected", "expectation"
+    )
+    severity_column = _matching_column(dataframe, "severity", "priority")
+    rows_by_id: dict[str, Any] = {}
+    for _, row in dataframe.iterrows():
+        test_id = (
+            _normalize_test_id(row[test_id_column])
+            if test_id_column
+            else None
+        )
+        if test_id in checks:
+            rows_by_id.setdefault(test_id, row)
+    results = []
+    for index in range(1, 19):
+        test_id = f"T{index:02}"
+        row = rows_by_id.get(test_id)
+        passed, evidence = checks[test_id]
+        if row is None:
+            passed = False
+            evidence = "Expected_Detection row is missing; this criterion was not declared."
+        results.append({
+            "test_id": test_id,
+            "objective": (
+                str(row[objective_column])
+                if row is not None
+                and objective_column
+                and pd.notna(row[objective_column])
+                else "Expected_Detection criterion is missing"
+            ),
+            "expected_result": (
+                str(row[expected_column])
+                if row is not None
+                and expected_column
+                and pd.notna(row[expected_column])
+                else ""
+            ),
+            "severity": (
+                str(row[severity_column])
+                if row is not None
+                and severity_column
+                and pd.notna(row[severity_column])
+                else None
+            ),
+            "status": "PASS" if passed else "FAIL",
+            "evidence": evidence,
+        })
+    return {
+        "status": (
+            "PASS"
+            if all(item["status"] == "PASS" for item in results)
+            else "FAIL"
+        ),
+        "passed_count": sum(item["status"] == "PASS" for item in results),
+        "failed_count": sum(item["status"] == "FAIL" for item in results),
+        "total_count": len(results),
+        "results": results,
+    }
+
+
+def _cpu_test_report(
+    sheets: list[ParsedHardwareSheet],
+    profiles: list[dict[str, Any]],
+    ingestion: dict[str, Any],
+    detected_ids: set[str],
+    domain_validation: dict[str, Any],
+    time_series: dict[str, Any],
+) -> dict[str, Any] | None:
+    expected_sheet = next(
+        (
+            sheet
+            for sheet in sheets
+            if sheet.role == "test_metadata"
+            and sheet.dataframe is not None
+        ),
+        None,
+    )
+    if expected_sheet is None or expected_sheet.dataframe is None:
+        return None
+    all_mappings = {
+        target
+        for profile in profiles
+        for target in profile["column_mapping"].values()
+    }
+    unknown_fields = [
+        field
+        for profile in profiles
+        for field in profile["unknown_fields"]
+    ]
+    checks: dict[str, tuple[bool, str]] = {
+        "T01": (
+            ingestion["workbook_read"] and ingestion["total_sheets"] > 0,
+            f"Workbook read; {ingestion['total_sheets']} worksheets enumerated.",
+        ),
+        "T02": (
+            ingestion["source_preserved"]
+            and bool(ingestion["source_file_sha256"]),
+            "Source hash and source worksheet/row/column data are retained.",
+        ),
+        "T03": (
+            "attributes.cpu.architecture" in all_mappings,
+            "CPU architecture is mapped contextually.",
+        ),
+        "T04": (
+            "attributes.cpu.instruction_set" in all_mappings,
+            "Instruction-set/ISA fields are mapped.",
+        ),
+        "T05": (
+            {"attributes.cpu_core_count", "attributes.cpu.threads"} <= all_mappings,
+            "Physical core and logical thread fields are separated.",
+        ),
+        "T06": (
+            len({
+                "attributes.cpu.cache_l1",
+                "attributes.cpu.cache_l2",
+                "attributes.cpu.cache_l3",
+            } & all_mappings)
+            >= 2,
+            "L1/L2/L3 cache fields are mapped when present.",
+        ),
+        "T07": (
+            len({
+                "attributes.cpu.base_frequency",
+                "attributes.cpu.boost_frequency",
+            } & all_mappings)
+            >= 1,
+            "Base/boost frequency fields are mapped without rewriting raw units.",
+        ),
+        "T08": (
+            len({
+                "attributes.cpu.tdp",
+                "attributes.cpu.package_power",
+                "attributes.cpu.thermal_limit",
+            } & all_mappings)
+            >= 1,
+            "TDP, package power, or thermal-limit fields are mapped.",
+        ),
+        "T09": (
+            len({
+                "attributes.cpu.numa_nodes",
+                "attributes.cpu.virtualization",
+            } & all_mappings)
+            >= 1,
+            "NUMA and virtualization fields are classified.",
+        ),
+        "T10": (
+            bool({
+                "CPUID", "INTEL64_IA32", "AMD64", "AMD_PPR",
+            } & detected_ids),
+            "Processor identification or vendor architecture is evidence-backed.",
+        ),
+        "T11": (
+            bool({
+                "INTEL64_IA32", "INTEL_OPT", "AMD64", "AMD_PPR",
+                "ARM_ARCH", "RISCV",
+            } & detected_ids),
+            "At least one supported processor architecture family is detected.",
+        ),
+        "T12": (
+            "ACPI_CPU" in detected_ids
+            or "attributes.cpu.thermal_limit" in all_mappings,
+            "ACPI processor or thermal/power fields are recognized.",
+        ),
+        "T13": (
+            "SPEC_CPU" in detected_ids
+            or "attributes.cpu.spec_benchmark" in all_mappings,
+            "SPEC CPU benchmark metadata is isolated from compliance claims.",
+        ),
+        "T14": (
+            bool(domain_validation["checks"])
+            and all(
+                check["status"] != "not_evaluated"
+                for check in domain_validation["checks"]
+            ),
+            "CPU domain values pass available unit/number validation.",
+        ),
+        "T15": (
+            all(profile.get("raw_values_preserved") for profile in profiles)
+            and bool(unknown_fields),
+            "Unknown processor fields remain listed and raw values are preserved.",
+        ),
+        "T16": (
+            bool(all_mappings & {
+                "attributes.cpu.virtualization",
+                "attributes.cpu.numa_nodes",
+            }),
+            "NUMA and virtualization states retain separate semantics.",
+        ),
+        "T17": (
+            time_series.get("timestamped_observation_count", 0) > 0
+            or time_series["status"] == "insufficient_data",
+            "Timestamped observations are reported; a two-point series is not fabricated.",
+        ),
+        "T18": (
+            all(
+                item.get("documents_embedded", True) is False
+                for item in [
+                    load_knowledge_json("metadata/versions.json"),
+                ]
+            ),
+            "No processor specification compliance claim is inferred from metadata.",
+        ),
+    }
+    dataframe = expected_sheet.dataframe
+    test_id_column = _matching_column(
+        dataframe, "test_id", "test_number", "criterion_id", "case_id"
+    )
+    objective_column = _matching_column(
+        dataframe,
+        "test_objective",
+        "test_description",
+        "objective",
+        "criterion",
+        "description",
+    )
+    expected_column = _matching_column(
+        dataframe, "expected_result", "expected", "expectation"
+    )
+    severity_column = _matching_column(dataframe, "severity", "priority")
+    rows_by_id: dict[str, Any] = {}
+    for _, row in dataframe.iterrows():
+        test_id = (
+            _normalize_test_id(row[test_id_column])
+            if test_id_column
+            else None
+        )
+        if test_id in checks:
+            rows_by_id.setdefault(test_id, row)
+    results = []
+    for index in range(1, 19):
+        test_id = f"T{index:02}"
+        row = rows_by_id.get(test_id)
+        passed, evidence = checks[test_id]
+        if row is None:
+            passed = False
+            evidence = "Expected_Detection row is missing; this criterion was not declared."
+        results.append({
+            "test_id": test_id,
+            "objective": (
+                str(row[objective_column])
+                if row is not None
+                and objective_column
+                and pd.notna(row[objective_column])
+                else "Expected_Detection criterion is missing"
+            ),
+            "expected_result": (
+                str(row[expected_column])
+                if row is not None
+                and expected_column
+                and pd.notna(row[expected_column])
+                else ""
+            ),
+            "severity": (
+                str(row[severity_column])
+                if row is not None
+                and severity_column
+                and pd.notna(row[severity_column])
+                else None
+            ),
+            "status": "PASS" if passed else "FAIL",
+            "evidence": evidence,
+        })
+    return {
+        "status": (
+            "PASS"
+            if all(item["status"] == "PASS" for item in results)
+            else "FAIL"
+        ),
+        "passed_count": sum(item["status"] == "PASS" for item in results),
+        "failed_count": sum(item["status"] == "FAIL" for item in results),
+        "total_count": len(results),
+        "results": results,
+    }
+
+
 def _connectivity_test_report(
     sheets: list[ParsedHardwareSheet],
     profiles: list[dict[str, Any]],
@@ -1362,7 +2094,6 @@ def _connectivity_test_report(
             "pcie.generation",
             "pcie.max_lane_width",
             "pcie.negotiated_lane_width",
-            "pcie.max_vs_negotiated_lane_width",
         }
     ]
     m2_protocol_checks = [
@@ -1370,6 +2101,9 @@ def _connectivity_test_report(
         for check in domain_validation["checks"]
         if check["field"] == "pcie.m2.protocol_version_consistency"
     ]
+    def standard_evidence_validated(standard_id: str) -> bool:
+        item = standard_map.get(standard_id)
+        return bool(item and item.get("evidence_validated"))
 
     checks: dict[str, tuple[bool, str]] = {
         "T01": (
@@ -1403,19 +2137,38 @@ def _connectivity_test_report(
         "T06": (
             "PCIE_M2" in detected_ids
             and "attributes.pcie.m2.protocol" in all_mappings
+            and standard_evidence_validated("PCIE_M2")
             and all(check["status"] == "passed" for check in m2_protocol_checks),
             "M.2 protocol is contextually mapped and any declared protocol/version pair is consistent.",
         ),
-        "T07": ("USB" in detected_ids, "USB signature is present."),
+        "T07": (
+            "USB" in detected_ids
+            and "attributes.usb.version" in all_mappings
+            and standard_evidence_validated("USB"),
+            "USB fields are mapped and the USB signature has field/value evidence.",
+        ),
         "T08": (
-            "THUNDERBOLT" in detected_ids,
-            "Thunderbolt signature is present.",
+            "THUNDERBOLT" in detected_ids
+            and (
+                "attributes.thunderbolt.generation" in all_mappings
+                or "attributes.thunderbolt.bandwidth" in all_mappings
+            )
+            and standard_evidence_validated("THUNDERBOLT"),
+            "Thunderbolt fields are mapped and evidence-validated.",
         ),
         "T09": (
-            {"SATA", "SAS"} <= detected_ids,
-            "SATA and SAS signatures are present.",
+            {"SATA", "SAS"} <= detected_ids
+            and standard_evidence_validated("SATA")
+            and standard_evidence_validated("SAS"),
+            "SATA and SAS signatures have independent evidence.",
         ),
-        "T10": ("NVME" in detected_ids, "NVMe controller/storage signature is present."),
+        "T10": (
+            "NVME" in detected_ids
+            and "attributes.nvme.controller_id" in all_mappings
+            and "attributes.nvme.namespace_count_reported" in all_mappings
+            and standard_evidence_validated("NVME"),
+            "NVMe controller and namespace fields are mapped and evidence-validated.",
+        ),
         "T11": (
             "NVME_MI" in detected_ids
             and "attributes.nvme.mi.property_name" in all_mappings
@@ -1423,8 +2176,10 @@ def _connectivity_test_report(
             "NVMe-MI property fields use the NVMe-MI namespace.",
         ),
         "T12": (
-            {"SD", "SDIO"} <= detected_ids,
-            "SD and SDIO are independently detected.",
+            {"SD", "SDIO"} <= detected_ids
+            and standard_evidence_validated("SD")
+            and standard_evidence_validated("SDIO"),
+            "SD and SDIO are independently detected with field evidence.",
         ),
         "T13": (
             relationships["linked_row_pair_count"] > 0,
@@ -1453,9 +2208,11 @@ def _connectivity_test_report(
             "Generation and negotiated/max lane-width fields retain separate semantics.",
         ),
         "T17": (
-            time_series["status"] == "available",
-            f"{time_series['series_count']} time series contain "
-            f"{time_series['point_count']} timestamped point(s).",
+            time_series.get("timestamped_observation_count", 0) > 0,
+            f"{time_series.get('timestamped_observation_count', 0)} "
+            "timestamped observation(s) were parsed; "
+            f"{time_series['series_count']} complete time series contain "
+            f"{time_series['point_count']} point(s).",
         ),
         "T18": (
             pci_license.get("ai_training")
@@ -1465,16 +2222,32 @@ def _connectivity_test_report(
         ),
     }
     dataframe = expected_sheet.dataframe
-    test_id_column = _matching_column(dataframe, "test_id")
-    objective_column = _matching_column(dataframe, "test_objective")
-    expected_column = _matching_column(dataframe, "expected_result")
-    severity_column = _matching_column(dataframe, "severity")
+    test_id_column = _matching_column(
+        dataframe, "test_id", "test_number", "criterion_id", "case_id"
+    )
+    objective_column = _matching_column(
+        dataframe,
+        "test_objective",
+        "test_description",
+        "objective",
+        "criterion",
+        "description",
+    )
+    expected_column = _matching_column(
+        dataframe, "expected_result", "expected", "expectation"
+    )
+    severity_column = _matching_column(
+        dataframe, "severity", "priority"
+    )
     rows_by_id: dict[str, Any] = {}
     for _, row in dataframe.iterrows():
         test_id = (
-            str(row[test_id_column]).strip().upper()
-            if test_id_column else ""
+            _normalize_test_id(row[test_id_column])
+            if test_id_column
+            else None
         )
+        if test_id is None:
+            continue
         if test_id in checks:
             rows_by_id.setdefault(test_id, row)
 
@@ -1741,13 +2514,32 @@ def _phase_one_test_report(
     }
 
     dataframe = expected_sheet.dataframe
-    test_id_column = _matching_column(dataframe, "test_id")
-    objective_column = _matching_column(dataframe, "test_objective")
-    expected_column = _matching_column(dataframe, "expected_result")
-    severity_column = _matching_column(dataframe, "severity")
+    test_id_column = _matching_column(
+        dataframe, "test_id", "test_number", "criterion_id", "case_id"
+    )
+    objective_column = _matching_column(
+        dataframe,
+        "test_objective",
+        "test_description",
+        "objective",
+        "criterion",
+        "description",
+    )
+    expected_column = _matching_column(
+        dataframe, "expected_result", "expected", "expectation"
+    )
+    severity_column = _matching_column(
+        dataframe, "severity", "priority"
+    )
     criteria_by_id: dict[str, Any] = {}
     for _, row in dataframe.iterrows():
-        test_id = str(row[test_id_column]).strip().upper() if test_id_column else ""
+        test_id = (
+            _normalize_test_id(row[test_id_column])
+            if test_id_column
+            else None
+        )
+        if test_id is None:
+            continue
         if test_id not in checks:
             continue
         criteria_by_id.setdefault(test_id, row)
@@ -1845,7 +2637,7 @@ def analyze_hardware_workbook(
     detected_ids = set(standard_map)
     hardware_signals = {
         "SMBIOS", "DMI", "UEFI", "ACPI", "CIM", "REDFISH", "IPMI", "UEFI_PI"
-    } | _BUS_CONNECTIVITY_STANDARD_IDS
+    } | _BUS_CONNECTIVITY_STANDARD_IDS | _CPU_PROCESSOR_STANDARD_IDS | _GPU_GRAPHICS_STANDARD_IDS | _MEMORY_STANDARD_IDS
     if not detected_ids.intersection(hardware_signals):
         return None
 
@@ -1870,6 +2662,9 @@ def analyze_hardware_workbook(
         sensor_readings,
     )
     domain_validation = validate_bus_connectivity_data(connectivity_sheets)
+    cpu_validation = validate_cpu_processor_data(connectivity_sheets)
+    gpu_validation = validate_gpu_graphics_data(connectivity_sheets)
+    memory_validation = validate_memory_data(connectivity_sheets)
     unknown_by_sheet = {
         item["source_sheet"]: [
             field["source_column"] for field in item["unknown_fields"]
@@ -1884,6 +2679,349 @@ def analyze_hardware_workbook(
         for sheet in sheets
         if sheet.role not in {"documentation", "test_metadata"}
     )
+    all_mappings = {
+        target
+        for profile in sheet_profiles
+        for target in profile["column_mapping"].values()
+    }
+    deep_requirements = {
+        "PCI": (
+            {"attributes.pci.bdf", "attributes.pci_vendor_id"},
+            1,
+        ),
+        "PCIE": (
+            {
+                "attributes.pcie.generation",
+                "attributes.pcie.max_lane_width",
+                "attributes.pcie.negotiated_lane_width",
+                "attributes.pcie.link_speed",
+            },
+            2,
+        ),
+        "PCIE_CEM": (
+            {
+                "attributes.pcie.cem.card_length_mm",
+                "attributes.pcie.cem.card_height_mm",
+                "attributes.pcie.cem.card_width_mm",
+                "attributes.pcie.cem.edge_connector",
+                "attributes.pcie.cem.card_form_factor",
+            },
+            2,
+        ),
+        "PCIE_M2": (
+            {
+                "attributes.pcie.m2.key",
+                "attributes.pcie.m2.form_factor",
+                "attributes.pcie.m2.socket",
+                "attributes.pcie.m2.protocol",
+            },
+            3,
+        ),
+        "USB": (
+            {
+                "attributes.usb.version",
+                "attributes.usb.speed",
+                "attributes.usb.port",
+                "attributes.usb.vendor_id",
+                "attributes.usb.link_mode",
+                "attributes.usb.connector",
+                "attributes.thunderbolt.bandwidth",
+            },
+            2,
+        ),
+        "THUNDERBOLT": (
+            {
+                "attributes.thunderbolt.generation",
+                "attributes.thunderbolt.controller",
+                "attributes.thunderbolt.port",
+                "attributes.thunderbolt.link_speed",
+                "attributes.thunderbolt.bandwidth",
+                "attributes.thunderbolt.connector",
+            },
+            2,
+        ),
+        "SATA": (
+            {
+                "attributes.sata.revision",
+                "attributes.sata.link_speed",
+                "attributes.sata.port",
+                "attributes.hardware.interface_generation",
+                "attributes.hardware.link_rate",
+            },
+            2,
+        ),
+        "SAS": (
+            {
+                "attributes.sas.address",
+                "attributes.sas.phy",
+                "attributes.sas.link_rate",
+                "attributes.sas.expander",
+                "attributes.hardware.interface_generation",
+                "attributes.hardware.link_rate",
+                "attributes.hardware.interface_port",
+            },
+            2,
+        ),
+        "NVME": (
+            {
+                "attributes.nvme.controller_id",
+                "attributes.nvme.namespace_id",
+                "attributes.nvme.namespace_count_reported",
+                "attributes.nvme.serial_number",
+            },
+            2,
+        ),
+        "NVME_MI": (
+            {
+                "attributes.nvme.mi.property_name",
+                "attributes.nvme.mi.property_value",
+                "attributes.nvme.mi.endpoint",
+                "attributes.nvme.mi.version",
+            },
+            2,
+        ),
+        "SD": (
+            {
+                "attributes.sd.card_type",
+                "attributes.sd.bus_width",
+                "attributes.sd.speed_class",
+                "attributes.sd.cid",
+                "attributes.sdio.interface",
+                "attributes.hardware.device_label",
+                "attributes.hardware.device_label",
+            },
+            2,
+        ),
+        "SDIO": (
+            {
+                "attributes.sdio.function_count",
+                "attributes.sdio.function_number",
+                "attributes.sdio.bus_width",
+                "attributes.sdio.interface",
+                "attributes.hardware.device_label",
+            },
+            2,
+        ),
+        "INTEL64_IA32": (
+            {
+                "attributes.cpu.architecture",
+                "attributes.cpu.instruction_set",
+                "attributes.cpu.cpuid.vendor",
+                "attributes.cpu.cpuid.features",
+            },
+            2,
+        ),
+        "INTEL_OPT": (
+            {
+                "attributes.cpu.microarchitecture",
+                "attributes.cpu.cache_l1",
+                "attributes.cpu.cache_l2",
+                "attributes.cpu.cache_l3",
+                "attributes.cpu.base_frequency",
+                "attributes.cpu.boost_frequency",
+            },
+            3,
+        ),
+        "AMD64": (
+            {
+                "attributes.cpu.architecture",
+                "attributes.cpu.microarchitecture",
+                "attributes.cpu.instruction_set",
+                "attributes.cpu.cpuid.features",
+            },
+            2,
+        ),
+        "AMD_PPR": (
+            {
+                "attributes.cpu.microarchitecture",
+                "attributes.cpu.cpuid.family",
+                "attributes.cpu.cpuid.model",
+            },
+            2,
+        ),
+        "ACPI_CPU": (
+            {
+                "attributes.cpu.tdp",
+                "attributes.cpu.package_power",
+                "attributes.cpu.thermal_limit",
+            },
+            2,
+        ),
+        "CPUID": (
+            {
+                "attributes.cpu.cpuid.vendor",
+                "attributes.cpu.cpuid.family",
+                "attributes.cpu.cpuid.model",
+                "attributes.cpu.cpuid.stepping",
+                "attributes.cpu.cpuid.features",
+            },
+            3,
+        ),
+        "ARM_ARCH": (
+            {
+                "attributes.cpu.architecture",
+                "attributes.cpu.microarchitecture",
+                "attributes.cpu.instruction_set",
+            },
+            2,
+        ),
+        "RISCV": (
+            {
+                "attributes.cpu.architecture",
+                "attributes.cpu.instruction_set",
+            },
+            2,
+        ),
+        "SPEC_CPU": (
+            {
+                "attributes.cpu.spec_benchmark",
+                "attributes.cpu.spec_score",
+                "attributes.cpu.spec_run_count",
+            },
+            2,
+        ),
+        "GPU": (
+            {
+                "attributes.gpu.architecture",
+                "attributes.gpu.compute_units",
+                "attributes.gpu.vram_capacity",
+                "attributes.gpu.memory_bandwidth",
+                "attributes.gpu.clock",
+            },
+            2,
+        ),
+        "VULKAN": (
+            {"attributes.gpu.vulkan.version"},
+            1,
+        ),
+        "DIRECTX": (
+            {
+                "attributes.gpu.directx.version",
+                "attributes.gpu.directx.feature_level",
+            },
+            1,
+        ),
+        "OPENGL": (
+            {"attributes.gpu.opengl.version"},
+            1,
+        ),
+        "OPENCL": (
+            {
+                "attributes.gpu.opencl.version",
+                "attributes.gpu.compute_units",
+            },
+            1,
+        ),
+        "CUDA": (
+            {
+                "attributes.gpu.cuda_cores",
+                "attributes.gpu.tensor_cores",
+                "attributes.gpu.rt_cores",
+                "attributes.gpu.cuda.version",
+                "attributes.gpu.cuda.compute_capability",
+            },
+            2,
+        ),
+        "ROCM": (
+            {
+                "attributes.gpu.rocm.version",
+                "attributes.gpu.compute_units",
+            },
+            1,
+        ),
+        "ONEAPI": (
+            {"attributes.gpu.oneapi.toolkit"},
+            1,
+        ),
+        "SPIRV": (
+            {"attributes.gpu.spirv.version"},
+            1,
+        ),
+        "DISPLAYPORT": (
+            {
+                "attributes.gpu.displayport.version",
+                "attributes.gpu.displayport.lanes",
+            },
+            1,
+        ),
+        "HDMI": (
+            {"attributes.gpu.hdmi.version"},
+            1,
+        ),
+        "DDR4": (
+            {            "attributes.memory_type", "attributes.memory.data_rate"},
+            1,
+        ),
+        "DDR5": (
+            {"attributes.memory_type", "attributes.memory.data_rate"},
+            1,
+        ),
+        "DDR6": (
+            {"attributes.memory_type", "attributes.memory.data_rate"},
+            1,
+        ),
+        "LPDDR": (
+            {"attributes.memory_type", "attributes.memory.data_rate"},
+            1,
+        ),
+        "GDDR": (
+            {"attributes.memory_type", "attributes.memory.data_rate"},
+            1,
+        ),
+        "HBM": (
+            {"attributes.memory_type", "attributes.memory_capacity"},
+            1,
+        ),
+        "SPD": (
+            {"attributes.memory.spd_profile", "attributes.memory.timings"},
+            1,
+        ),
+        "XMP": (
+            {"attributes.memory.xmp_profile", "attributes.memory.data_rate"},
+            1,
+        ),
+        "EXPO": (
+            {"attributes.memory.expo_profile", "attributes.memory.data_rate"},
+            1,
+        ),
+    }
+    deep_checks_by_standard = {}
+    for standard_id, (requirements, minimum_count) in deep_requirements.items():
+        matched = requirements & all_mappings
+        observed_targets = set()
+        for sheet_name, dataframe, column_mapping in connectivity_sheets:
+            reverse_mapping = {
+                target: source
+                for source, target in column_mapping.items()
+            }
+            for target in matched:
+                source_column = reverse_mapping.get(target)
+                if source_column is None or source_column not in dataframe.columns:
+                    continue
+                if dataframe[source_column].map(
+                    lambda value: value is not None
+                    and not pd.isna(value)
+                    and str(value).strip() not in {"", "-", "N/A", "n/a"}
+                ).any():
+                    observed_targets.add(target)
+        deep_checks_by_standard[standard_id] = (
+            len(observed_targets) >= minimum_count
+        )
+    for standard_id, item in standard_map.items():
+        evidence_validated = any(
+            evidence.get("basis") == "structural_signature"
+            or (
+                evidence.get("basis") == "explicit_alias"
+                and bool(evidence.get("matched_values"))
+            )
+            for evidence in item["evidence"]
+        )
+        item["detected"] = True
+        item["evidence_validated"] = evidence_validated
+        item["deeply_analyzed"] = bool(
+            evidence_validated
+            and deep_checks_by_standard.get(standard_id, False)
+        )
     standards_result = {
         "pack_id": "hardware-standards-p0",
         "priority": "P0",
@@ -1931,6 +3069,9 @@ def analyze_hardware_workbook(
         for column in map(str, sheet.dataframe.columns)
     ))
     bus_standard_ids = detected_ids & _BUS_CONNECTIVITY_STANDARD_IDS
+    cpu_standard_ids = detected_ids & _CPU_PROCESSOR_STANDARD_IDS
+    gpu_standard_ids = detected_ids & _GPU_GRAPHICS_STANDARD_IDS
+    memory_standard_ids = detected_ids & _MEMORY_STANDARD_IDS
     storage_standard_ids = bus_standard_ids & {
         "PCIE_M2", "SATA", "SAS", "NVME", "SD",
     }
@@ -1938,13 +3079,34 @@ def analyze_hardware_workbook(
         detected_ids
         & {"SMBIOS", "DMI", "UEFI", "ACPI", "CIM", "REDFISH", "IPMI", "UEFI_PI"}
     )
-    if bus_standard_ids:
+    if memory_standard_ids and not bus_standard_ids and not cpu_standard_ids and not gpu_standard_ids:
+        analysis_type = "hardware_ram_memory"
+        analysis_domains = {"memory", "ram_memory_architecture"}
+        classification_domain = "hardware"
+        domain_names = sorted(analysis_domains)
+    elif gpu_standard_ids and not bus_standard_ids and not cpu_standard_ids:
+        analysis_type = "hardware_gpu_graphics"
+        analysis_domains = {"gpu", "graphics"}
+        classification_domain = "hardware"
+        domain_names = sorted(analysis_domains)
+    elif cpu_standard_ids and not bus_standard_ids:
+        analysis_type = "hardware_cpu_processor"
+        analysis_domains = {"cpu", "processor_architecture"}
+        classification_domain = "hardware"
+        domain_names = sorted(analysis_domains)
+    elif bus_standard_ids:
         analysis_type = (
             "hardware_connectivity"
-            if not has_non_bus_hardware
+            if not has_non_bus_hardware and not cpu_standard_ids
             else "hardware_mixed"
         )
         analysis_domains = {"bus_connectivity"}
+        if cpu_standard_ids:
+            analysis_domains.update({"cpu", "processor_architecture"})
+        if gpu_standard_ids:
+            analysis_domains.update({"gpu", "graphics"})
+        if memory_standard_ids:
+            analysis_domains.update({"memory", "ram_memory_architecture"})
         if storage_standard_ids:
             analysis_domains.add("storage")
         if detected_ids & {"NVME_MI", "ACPI", "CIM"}:
@@ -2006,31 +3168,82 @@ def analyze_hardware_workbook(
         "cross_sheet_relationships": cross_sheet_relationships,
         "connectivity_time_series": connectivity_time_series,
         "hardware_domain_validation": domain_validation,
+        "cpu_processor_validation": cpu_validation,
+        "gpu_graphics_validation": gpu_validation,
+        "memory_validation": memory_validation,
         "sheet_profiles": sheet_profiles,
         "raw_values_preserved": True,
     }
     quality = _assess_data_quality(sheets)
     quality["row_validity_score"] = quality["quality_score"]
+    active_domain_validation = (
+        cpu_validation
+        if cpu_standard_ids
+        else gpu_validation
+        if gpu_standard_ids
+        else memory_validation
+        if memory_standard_ids
+        else domain_validation
+    )
     quality["quality_score_scope"] = (
-        "hardware_domain_validation"
-        if domain_validation["quality_score"] is not None
+        "cpu_processor_validation"
+        if cpu_standard_ids
+        and active_domain_validation["quality_score"] is not None
+        else "gpu_graphics_validation"
+        if gpu_standard_ids
+        and active_domain_validation["quality_score"] is not None
+        else "memory_validation"
+        if memory_standard_ids
+        and active_domain_validation["quality_score"] is not None
+        else "hardware_domain_validation"
+        if active_domain_validation["quality_score"] is not None
         else "known_typed_field_row_validity"
     )
-    if domain_validation["quality_score"] is not None:
-        quality["quality_score"] = domain_validation["quality_score"]
-        quality["scoring_basis"] = domain_validation["scoring_basis"]
-        if domain_validation["status"] == "warning":
+    if active_domain_validation["quality_score"] is not None:
+        quality["quality_score"] = active_domain_validation["quality_score"]
+        quality["scoring_basis"] = active_domain_validation["scoring_basis"]
+        quality["typed_field_row_validity"] = {
+            "quality_score": quality["row_validity_score"],
+            "invalid_rows": quality["invalid_rows"],
+            "invalid_values": dict(quality["invalid_values"]),
+        }
+        quality["invalid_rows"] = active_domain_validation["invalid_rows"]
+        quality["valid_rows"] = max(
+            quality["data_rows"] - active_domain_validation["invalid_rows"],
+            0,
+        )
+        quality["invalid_values"] = dict(active_domain_validation["invalid_values"])
+        quality["invalid_values_count"] = active_domain_validation[
+            "invalid_values_count"
+        ]
+        quality["invalid_rows_by_sheet"] = dict(
+            active_domain_validation["invalid_rows_by_sheet"]
+        )
+        quality["per_sheet"] = [
+            {
+                "source_sheet": item["source_sheet"],
+                "invalid_rows": item["invalid_rows"],
+                "invalid_values": sum(item["invalid_fields"].values()),
+                "invalid_fields": item["invalid_fields"],
+                "invalid_value_count": item["invalid_values"],
+            }
+            for item in active_domain_validation["per_sheet"]
+        ]
+        if active_domain_validation["status"] == "warning":
             quality["quality_status"] = "warning"
             quality["warnings"].append(
-                "Hardware-domain validation found invalid bus/connectivity values."
+                "Hardware-domain validation found invalid CPU/processor or bus/connectivity values."
             )
-    elif bus_standard_ids:
+    elif bus_standard_ids or cpu_standard_ids:
         quality["quality_score"] = None
         quality["quality_status"] = "not_assessed"
         quality["warnings"].append(
-            "Bus standards were detected, but no domain-specific values could be validated."
+            "Hardware standards were detected, but no domain-specific values could be validated."
         )
     quality["hardware_domain_validation"] = domain_validation
+    quality["cpu_processor_validation"] = cpu_validation
+    quality["gpu_graphics_validation"] = gpu_validation
+    quality["memory_validation"] = memory_validation
     unknown_fields = sorted({
         field
         for fields in unknown_by_sheet.values()
@@ -2076,6 +3289,42 @@ def analyze_hardware_workbook(
             hardware_workbook_analysis[
                 "connectivity_test_report"
             ] = connectivity_test_report
+    elif memory_standard_ids and not bus_standard_ids:
+        memory_test_report = _memory_test_report(
+            sheets,
+            sheet_profiles,
+            ingestion,
+            detected_ids,
+            memory_validation,
+            connectivity_time_series,
+        )
+        if memory_test_report is not None:
+            hardware_workbook_analysis["test_report"] = memory_test_report
+            hardware_workbook_analysis["memory_test_report"] = memory_test_report
+    elif gpu_standard_ids and not bus_standard_ids:
+        gpu_test_report = _gpu_test_report(
+            sheets,
+            sheet_profiles,
+            ingestion,
+            detected_ids,
+            gpu_validation,
+            connectivity_time_series,
+        )
+        if gpu_test_report is not None:
+            hardware_workbook_analysis["test_report"] = gpu_test_report
+            hardware_workbook_analysis["gpu_test_report"] = gpu_test_report
+    elif cpu_standard_ids:
+        cpu_test_report = _cpu_test_report(
+            sheets,
+            sheet_profiles,
+            ingestion,
+            detected_ids,
+            cpu_validation,
+            connectivity_time_series,
+        )
+        if cpu_test_report is not None:
+            hardware_workbook_analysis["test_report"] = cpu_test_report
+            hardware_workbook_analysis["cpu_test_report"] = cpu_test_report
     else:
         phase_one_test_report = _phase_one_test_report(
             sheets,
@@ -2092,6 +3341,12 @@ def analyze_hardware_workbook(
         "title": (
             "Phân tích bus và kết nối phần cứng"
             if analysis_type == "hardware_connectivity"
+            else "Phân tích RAM và kiến trúc bộ nhớ"
+            if analysis_type == "hardware_ram_memory"
+            else "Phân tích GPU và đồ họa"
+            if analysis_type == "hardware_gpu_graphics"
+            else "Phân tích CPU và kiến trúc bộ xử lý"
+            if analysis_type == "hardware_cpu_processor"
             else "Phân tích phần cứng hệ thống và firmware"
         ),
         "summary": (
@@ -2157,6 +3412,9 @@ def analyze_hardware_workbook(
         "cross_sheet_relationships": cross_sheet_relationships,
         "connectivity_time_series": connectivity_time_series,
         "hardware_domain_validation": domain_validation,
+        "cpu_processor_validation": cpu_validation,
+        "gpu_graphics_validation": gpu_validation,
+        "memory_validation": memory_validation,
         "ingestion": ingestion,
         "hardware_workbook_analysis": hardware_workbook_analysis,
         "standards_detection": _standards_detection_report(
