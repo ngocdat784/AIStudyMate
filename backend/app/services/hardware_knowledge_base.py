@@ -183,6 +183,243 @@ def _infer_unknown_field(
     }
 
 
+def _semantic_label_key(value: Any) -> str:
+    text = re.sub(r"\s*[\[(][^\])]+[\])]\s*$", "", str(value).strip())
+    return _normalize_header(text).replace("_", " ")
+
+
+def _is_missing_scalar(value: Any) -> bool:
+    return pd.api.types.is_scalar(value) and bool(pd.isna(value))
+
+
+def _semantic_rules_for_label(
+    label: Any,
+) -> list[tuple[dict[str, Any], str]]:
+    data = load_knowledge_json(
+        "dictionaries/semantic_attribute_rules.json"
+    )
+    key = _semantic_label_key(label)
+    return [
+        (rule, alias)
+        for rule in data.get("rules", [])
+        for alias in rule.get("aliases", [])
+        if _semantic_label_key(alias) == key
+    ]
+
+
+def _unit_dimension(unit: Any) -> str | None:
+    normalized_unit = normalize_unit_label(str(unit)) if unit is not None else None
+    if normalized_unit is None:
+        return None
+    normalization = load_knowledge_json(
+        "dictionaries/unit_dictionary.json"
+    )["normalization"]
+    return next(
+        (
+            dimension
+            for dimension, units in normalization.items()
+            if normalized_unit in units
+        ),
+        None,
+    )
+
+
+def _embedded_unit(value: Any) -> str | None:
+    match = re.fullmatch(
+        r"\s*[+-]?(?:\d+(?:\.\d*)?|\.\d+)\s*(.*?)\s*",
+        str(value),
+    )
+    if not match or not match.group(1).strip():
+        return None
+    unit = match.group(1).strip()
+    return unit if _unit_dimension(unit) is not None else None
+
+
+def _resolve_semantic_attribute(
+    label: Any,
+    units: list[Any],
+    context: str,
+    device_context: str,
+) -> dict[str, Any] | None:
+    unit_dimensions = {
+        dimension
+        for unit in units
+        if (dimension := _unit_dimension(unit)) is not None
+    }
+    if len(unit_dimensions) != 1:
+        return None
+    dimension = next(iter(unit_dimensions))
+    matches = []
+    for rule, alias in _semantic_rules_for_label(label):
+        if rule.get("require_device_context"):
+            matched_context = device_context
+        else:
+            matched_context = f"{label} {context}"
+        context_pattern = rule.get("context_pattern")
+        if not context_pattern or not re.search(
+            str(context_pattern),
+            matched_context,
+            re.I,
+        ):
+            continue
+        expected_dimension = rule.get("unit_dimension")
+        target = rule.get("target_attribute")
+        if expected_dimension:
+            if dimension != expected_dimension:
+                continue
+        else:
+            target = rule.get("target_by_unit_dimension", {}).get(dimension)
+            if not target:
+                continue
+        matches.append({
+            "rule_id": rule["id"],
+            "matched_alias": alias,
+            "target_attribute": str(target),
+            "unit_dimension": dimension,
+            "confidence": "high",
+            "evidence": {
+                "matched_label": str(label),
+                "unit_dimension": dimension,
+                "context": matched_context.strip(),
+            },
+        })
+    targets = {item["target_attribute"] for item in matches}
+    if len(targets) != 1:
+        return None
+    return max(matches, key=lambda item: len(item["matched_alias"]))
+
+
+def _context_columns(dataframe: pd.DataFrame) -> list[str]:
+    candidates = []
+    for column in dataframe.columns:
+        key = _normalize_header(column)
+        if (
+            key in {
+                "device",
+                "device_name",
+                "component",
+                "hardware",
+                "product",
+                "product_name",
+                "model",
+                "cpu",
+                "gpu",
+                "memory",
+                "storage",
+            }
+            or key.endswith("_model")
+        ):
+            candidates.append(str(column))
+    return candidates
+
+
+def _taxonomy_profile(dataframe: pd.DataFrame) -> dict[str, Any]:
+    taxonomy = load_knowledge_json("taxonomies/hardware_taxonomy.json")
+    component_matches: list[dict[str, Any]] = []
+    for component in taxonomy.get("components", []):
+        component_id = str(component["id"])
+        relevant_cells: list[tuple[str, str]] = []
+        aliases = [
+            str(alias)
+            for alias in component.get("aliases", [])
+            if str(alias).strip()
+        ]
+        for column in dataframe.columns:
+            column_name = str(column)
+            header_matches = any(
+                re.search(
+                    rf"(?<!\w){re.escape(alias.casefold())}(?!\w)",
+                    column_name.casefold(),
+                )
+                for alias in aliases
+            )
+            for value in dataframe[column].dropna().astype(str).unique():
+                value = value.strip()
+                if not value:
+                    continue
+                value_matches = any(
+                    re.search(
+                        rf"(?<!\w){re.escape(alias.casefold())}(?!\w)",
+                        value.casefold(),
+                    )
+                    for alias in aliases
+                )
+                if header_matches or value_matches:
+                    relevant_cells.append((column_name, value))
+        if not relevant_cells:
+            continue
+
+        evidence_text = " ".join(
+            f"{column} {value}" for column, value in relevant_cells
+        )
+        matched_vendors = sorted({
+            str(vendor["id"])
+            for vendor in component.get("vendors", [])
+            if any(
+                re.search(
+                    rf"(?<!\w){re.escape(str(alias).casefold())}(?!\w)",
+                    evidence_text.casefold(),
+                )
+                for alias in vendor.get("aliases", [])
+            )
+        })
+        matched_architectures = sorted({
+            str(architecture["id"])
+            for architecture in component.get("architectures", [])
+            if any(
+                re.search(
+                    rf"(?<!\w){re.escape(str(alias).casefold())}(?!\w)",
+                    evidence_text.casefold(),
+                )
+                for alias in architecture.get("aliases", [])
+            )
+        })
+        matched_properties = {}
+        for property_name in ("technologies", "interfaces"):
+            matches = sorted({
+                str(item)
+                for item in component.get(property_name, [])
+                if re.search(
+                    rf"(?<!\w){re.escape(str(item).casefold())}(?!\w)",
+                    evidence_text.casefold(),
+                )
+            })
+            if matches:
+                matched_properties[property_name] = matches
+        component_matches.append({
+            "id": component_id,
+            "label": component["label"],
+            "category": component["category"],
+            "vendors": matched_vendors,
+            "architectures": matched_architectures,
+            **matched_properties,
+            "evidence": [
+                {"column": column, "value": value}
+                for column, value in dict.fromkeys(relevant_cells)
+            ][:20],
+        })
+
+    detected_ids = {item["id"] for item in component_matches}
+    relationships = load_knowledge_json(
+        "taxonomies/hardware_relationships.json"
+    ).get("relationships", [])
+    relationship_candidates = [
+        {
+            **relationship,
+            "status": "catalog_relationship_not_observed",
+            "observed": False,
+        }
+        for relationship in relationships
+        if relationship.get("from") in detected_ids
+        and relationship.get("to") in detected_ids
+    ]
+    return {
+        "version": taxonomy["version"],
+        "detected_components": component_matches,
+        "relationship_candidates": relationship_candidates,
+    }
+
+
 def profile_hardware_dataframe(dataframe: pd.DataFrame) -> dict[str, Any]:
     aliases = get_knowledge_column_aliases()
     alias_to_target: dict[str, str] = {}
@@ -201,7 +438,59 @@ def profile_hardware_dataframe(dataframe: pd.DataFrame) -> dict[str, Any]:
     mapped_categories: set[str] = set()
     unit_mappings: list[dict[str, str]] = []
     recognized_sensors: list[dict[str, str]] = []
+    semantic_mappings: list[dict[str, Any]] = []
+    unresolved_semantics: list[dict[str, Any]] = []
     unit_dictionary = load_knowledge_json("dictionaries/unit_dictionary.json")
+    attribute_dictionary = load_knowledge_json(
+        "dictionaries/attribute_dictionary.json"
+    )
+    attribute_categories = {
+        str(attribute.get("id")): str(attribute.get("category"))
+        for attribute in attribute_dictionary.get("attributes", [])
+    }
+    normalized_columns = {
+        _normalize_header(column): str(column)
+        for column in dataframe.columns
+    }
+    sensor_column = next(
+        (
+            normalized_columns[name]
+            for name in (
+                "sensor",
+                "sensor name",
+                "sensor label",
+                "metric name",
+            )
+            if name in normalized_columns
+        ),
+        None,
+    )
+    unit_columns = [
+        normalized_columns[name]
+        for name in (
+            "unit",
+            "units",
+            "uom",
+            "measurement unit",
+            "reading unit",
+            "metric unit",
+        )
+        if name in normalized_columns
+    ]
+    context_columns = _context_columns(dataframe)
+    numeric_columns = [
+        candidate
+        for candidate in dataframe.columns
+        if pd.to_numeric(dataframe[candidate], errors="coerce").notna().any()
+    ]
+
+    def add_attribute_category(category: str | None) -> None:
+        if category == "cpu":
+            mapped_categories.add("cpu_processor")
+        elif category == "gpu":
+            mapped_categories.add("gpu_graphics")
+        elif category:
+            mapped_categories.add(category)
     known_units = {
         unit.casefold()
         for group in unit_dictionary.get("normalization", {}).values()
@@ -226,27 +515,127 @@ def profile_hardware_dataframe(dataframe: pd.DataFrame) -> dict[str, Any]:
             "normalization_changed": normalized_unit != source_unit,
         })
 
+    def semantic_units(column: str, row_index: Any) -> list[Any]:
+        units: list[Any] = []
+        header_unit = re.search(
+            r"[\[(]([^\])]+)[\])]\s*$",
+            column,
+        )
+        if header_unit:
+            units.append(header_unit.group(1).strip())
+        has_row_metric_structure = sensor_column is not None
+        if has_row_metric_structure or len(numeric_columns) == 1:
+            for unit_column in unit_columns:
+                value = dataframe.at[row_index, unit_column]
+                if not _is_missing_scalar(value) and str(value).strip():
+                    units.append(value)
+        if not units:
+            embedded_unit = _embedded_unit(dataframe.at[row_index, column])
+            if embedded_unit:
+                units.append(embedded_unit)
+        return units
+
+    def semantic_context(
+        row_index: Any,
+        *,
+        exclude_column: str | None = None,
+    ) -> tuple[str, str]:
+        context_values = []
+        device_values = []
+        for context_column in context_columns:
+            if context_column == exclude_column:
+                continue
+            value = dataframe.at[row_index, context_column]
+            if _is_missing_scalar(value) or not str(value).strip():
+                continue
+            text = str(value).strip()
+            context_values.append(f"{context_column} {text}")
+            normalized_context_column = _normalize_header(context_column)
+            if (
+                normalized_context_column in {
+                    "device",
+                    "device_name",
+                    "component",
+                    "hardware",
+                    "product",
+                    "product_name",
+                    "model",
+                }
+                or normalized_context_column.endswith("_model")
+            ):
+                device_values.append(text)
+        return " ".join(context_values), " ".join(device_values)
+
+    guarded_semantic_columns = {
+        str(column)
+        for column in dataframe.columns
+        if _semantic_rules_for_label(column)
+    }
     for column in dataframe.columns:
         source = str(column)
+        if source not in guarded_semantic_columns:
+            continue
+        mappings = []
+        nonempty_rows = [
+            row_index
+            for row_index, value in dataframe[source].items()
+            if not _is_missing_scalar(value) and str(value).strip()
+        ]
+        for row_index in nonempty_rows:
+            context, device_context = semantic_context(
+                row_index,
+                exclude_column=source,
+            )
+            semantic = _resolve_semantic_attribute(
+                source,
+                semantic_units(source, row_index),
+                context,
+                device_context,
+            )
+            if semantic:
+                semantic_mappings.append({
+                    "source_column": source,
+                    "source_row": int(row_index) + 2,
+                    **semantic,
+                })
+                mappings.append(semantic)
+        targets = {item["target_attribute"] for item in mappings}
+        if nonempty_rows and len(mappings) == len(nonempty_rows) and len(targets) == 1:
+            target = f"attributes.{next(iter(targets))}"
+            column_mapping[source] = target
+            category = attribute_categories.get(target.removeprefix("attributes."))
+            add_attribute_category(category)
+        else:
+            unresolved_semantics.append({
+                "source_column": source,
+                "rule_ids": sorted({
+                    rule["id"]
+                    for rule, _ in _semantic_rules_for_label(source)
+                }),
+                "reason": (
+                    "Required explicit unit dimension or hardware context "
+                    "was missing, conflicting, or inconsistent."
+                ),
+            })
+
+    for column in dataframe.columns:
+        source = str(column)
+        if source in guarded_semantic_columns:
+            continue
         target = alias_to_target.get(_normalize_header(source))
         if target is not None:
             column_mapping[source] = target
             if target.startswith("attributes."):
                 attribute_id = target.removeprefix("attributes.")
-                dictionary = load_knowledge_json(
-                    "dictionaries/attribute_dictionary.json"
-                )
-                for attribute in dictionary.get("attributes", []):
-                    if attribute.get("id") == attribute_id:
-                        mapped_categories.add(str(attribute["category"]))
-                        break
+                category = attribute_categories.get(attribute_id)
+                add_attribute_category(category)
             continue
 
         normalized = _normalize_header(source).replace("_", " ")
         sensor_matches = _match_sensors(source)
         if sensor_matches:
             for sensor in sensor_matches:
-                mapped_categories.add(sensor["category"])
+                add_attribute_category(sensor["category"])
                 recognized_sensors.append({
                     "source_column": source,
                     "sensor_id": sensor["id"],
@@ -268,7 +657,7 @@ def profile_hardware_dataframe(dataframe: pd.DataFrame) -> dict[str, Any]:
                 _infer_unknown_field(source, dataframe[column], category)
             )
         if category is not None:
-            mapped_categories.add(category)
+            add_attribute_category(category)
 
         header_unit = re.search(r"[\[(]([^\])]+)[\])]\s*$", source)
         if header_unit:
@@ -285,23 +674,6 @@ def profile_hardware_dataframe(dataframe: pd.DataFrame) -> dict[str, Any]:
             for observed_unit in observed_units:
                 append_unit_mapping(source, observed_unit)
 
-    normalized_columns = {
-        _normalize_header(column): str(column)
-        for column in dataframe.columns
-    }
-    sensor_column = next(
-        (
-            normalized_columns[name]
-            for name in (
-                "sensor",
-                "sensor name",
-                "sensor label",
-                "metric name",
-            )
-            if name in normalized_columns
-        ),
-        None,
-    )
     if sensor_column is not None:
         sensor_values = (
             dataframe[sensor_column]
@@ -343,12 +715,6 @@ def profile_hardware_dataframe(dataframe: pd.DataFrame) -> dict[str, Any]:
                     "component",
                 ),
             }
-            attribute_categories = {
-                str(attribute.get("id")): str(attribute.get("category"))
-                for attribute in load_knowledge_json(
-                    "dictionaries/attribute_dictionary.json"
-                ).get("attributes", [])
-            }
             for target, candidate_names in contextual_columns.items():
                 source = next(
                     (
@@ -369,8 +735,7 @@ def profile_hardware_dataframe(dataframe: pd.DataFrame) -> dict[str, Any]:
                 category = attribute_categories.get(
                     target.removeprefix("attributes.")
                 )
-                if category:
-                    mapped_categories.add(category)
+                add_attribute_category(category)
             mapped_categories.difference_update({"bus_connectivity", "monitoring"})
             mapped_categories.add("monitoring_telemetry")
             sensor_text = " ".join(sensor_values.tolist())
@@ -403,6 +768,59 @@ def profile_hardware_dataframe(dataframe: pd.DataFrame) -> dict[str, Any]:
                     })
                     existing_sensor_labels.add(sensor_key)
 
+            for row_index, sensor_label in dataframe[sensor_column].items():
+                if _is_missing_scalar(sensor_label) or not str(sensor_label).strip():
+                    continue
+                context, device_context = semantic_context(
+                    row_index,
+                    exclude_column=sensor_column,
+                )
+                semantic = _resolve_semantic_attribute(
+                    sensor_label,
+                    semantic_units(sensor_column, row_index),
+                    context,
+                    device_context,
+                )
+                if semantic:
+                    semantic_mappings.append({
+                        "source_column": sensor_column,
+                        "source_value": str(sensor_label).strip(),
+                        "source_row": int(row_index) + 2,
+                        **semantic,
+                    })
+                    category = attribute_categories.get(
+                        semantic["target_attribute"]
+                    )
+                    add_attribute_category(category)
+
+    relationship_column = next(
+        (
+            normalized_columns[name]
+            for name in ("device", "device name", "component", "hardware")
+            if name in normalized_columns
+        ),
+        None,
+    )
+    semantic_relationships = []
+    if sensor_column and relationship_column:
+        for row_index, row in dataframe.iterrows():
+            sensor_label = str(row[sensor_column]).strip()
+            device_label = str(row[relationship_column]).strip()
+            if not sensor_label or not device_label or sensor_label == "nan" or device_label == "nan":
+                continue
+            semantic_relationships.append({
+                "from": {"type": "sensor", "label": sensor_label},
+                "relation": "measures",
+                "to": {"type": "hardware_device", "label": device_label},
+                "status": "observed",
+                "confidence": "high",
+                "evidence": {
+                    "columns": [sensor_column, relationship_column],
+                    "source_row": int(row_index) + 2,
+                },
+            })
+
+    taxonomy_profile = _taxonomy_profile(dataframe)
     return {
         "schema_version": "1.0.0",
         "raw_columns": [str(column) for column in dataframe.columns],
@@ -410,6 +828,10 @@ def profile_hardware_dataframe(dataframe: pd.DataFrame) -> dict[str, Any]:
         "unknown_fields": unknown_fields,
         "hardware_categories": sorted(mapped_categories),
         "recognized_sensors": recognized_sensors,
+        "semantic_mappings": semantic_mappings,
+        "unresolved_semantics": unresolved_semantics,
+        "taxonomy": taxonomy_profile,
+        "semantic_relationships": semantic_relationships,
         "unit_mappings": unit_mappings,
         "row_count": len(dataframe.index),
         "raw_values_preserved": True,

@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aistudymate.local/schemas/hardware-analyzer-output-1.1.json",
+  "title": "Specialized hardware analyzer output",
+  "type": "object",
+  "required": [
+    "analyzer_id",
+    "analyzer_version",
+    "name",
+    "status",
+    "input_schema_id",
+    "output_schema_id",
+    "input_schema",
+    "input_validation",
+    "attributes_present",
+    "metrics",
+    "findings",
+    "anomalies",
+    "evaluation",
+    "evidence",
+    "confidence",
+    "limitations"
+  ],
+  "properties": {
+    "analyzer_id": {"type": "string", "minLength": 1},
+    "analyzer_version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "name": {"type": "string", "minLength": 1},
+    "status": {"enum": ["completed", "insufficient_data"]},
+    "input_schema_id": {"type": "string", "format": "uri"},
+    "output_schema_id": {"type": "string", "format": "uri"},
+    "input_schema": {"type": "object"},
+    "input_validation": {
+      "type": "object",
+      "required": ["valid", "errors"],
+      "properties": {
+        "valid": {"type": "boolean"},
+        "errors": {"type": "array"}
+      },
+      "additionalProperties": true
+    },
+    "attributes_present": {"type": "array", "items": {"type": "string"}},
+    "metrics": {"type": "object"},
+    "findings": {"type": "array", "items": {"type": "object"}},
+    "anomalies": {"type": "array", "items": {"type": "object"}},
+    "evaluation": {
+      "type": "object",
+      "required": [
+        "criteria",
+        "passed_count",
+        "warning_count",
+        "not_assessed_count",
+        "score",
+        "score_status",
+        "score_reason"
+      ],
+      "properties": {
+        "criteria": {"type": "array", "items": {"type": "object"}},
+        "passed_count": {"type": "integer", "minimum": 0},
+        "warning_count": {"type": "integer", "minimum": 0},
+        "not_assessed_count": {"type": "integer", "minimum": 0},
+        "score": {"type": ["number", "null"]},
+        "score_status": {"type": "string"},
+        "score_reason": {"type": "string"}
+      },
+      "additionalProperties": true
+    },
+    "evidence": {"type": "array", "items": {"type": "object"}},
+    "confidence": {
+      "type": "object",
+      "required": ["level", "basis"],
+      "properties": {
+        "level": {"enum": ["high", "medium", "low"]},
+        "basis": {"type": "string"}
+      },
+      "additionalProperties": true
+    },
+    "limitations": {"type": "array", "items": {"type": "string"}}
+  },
+  "additionalProperties": true
+}

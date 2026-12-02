@@ -1,9 +1,9 @@
 {
   "pack_id": "hardwareai-knowledge-foundation",
-  "pack_version": "1.8.1",
+  "pack_version": "1.15.0",
   "schema_version": "1.0.0",
   "created_at": "2026-11-28",
-  "status": "monitoring_telemetry_interoperability_foundation",
+  "status": "hardware_intelligence_benchmark_baseline",
   "documents_embedded": false,
-  "notes": "Refines hardware sensor semantics, metadata propagation, unit compatibility, and evidence-based standards detection. OpenTelemetry hardware conventions are development-stage and versioned separately; official specifications and third-party source content are not downloaded."
+  "notes": "Adds a labeled hardware intelligence CSV benchmark baseline with proposed acceptance targets, regression checks for parsing, topic/attribute/unit mapping, evidence, and schema validity, plus explicit per-analyzer and orchestrator version metadata. The baseline is not statistically sufficient to certify the proposed targets."
 }

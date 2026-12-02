@@ -18,6 +18,7 @@ from fastapi import (
     UploadFile,
     status,
 )
+import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -44,6 +45,11 @@ from app.services.integration_service import (
     suggest_column_mapping,
     validate_connector_mapping,
 )
+from app.services.enterprise_hardware_integration_service import (
+    EnterpriseSource,
+    analyze_enterprise_export,
+)
+from app.services.hardware_knowledge_base import load_knowledge_json
 from app.services.monitoring_auth import (
     accessible_plant_ids,
     get_current_user,
@@ -287,6 +293,67 @@ def get_connector_registry(
         "max_file_size_bytes": MAX_FILE_SIZE,
         "max_rows": 100_000,
     }
+
+
+@router.get("/enterprise/registry")
+def get_enterprise_source_registry(
+    _: AlertUser = Depends(get_current_user),
+) -> dict[str, Any]:
+    return load_knowledge_json("integrations/enterprise_source_registry.json")
+
+
+@router.post(
+    "/enterprise/preview",
+    dependencies=[
+        Depends(
+            rate_limit_dependency(
+                "enterprise-integration-preview",
+                limit=10,
+                window_seconds=60,
+            )
+        )
+    ],
+)
+async def preview_enterprise_export(
+    file: UploadFile = File(...),
+    source_system: EnterpriseSource = Form(...),
+    plant_id: int = Form(..., gt=0),
+    db: Session = Depends(get_db),
+    user: AlertUser = Depends(require_roles("admin", "operator")),
+) -> dict[str, Any]:
+    _validate_scope(db, user, plant_id, None)
+    filename = _safe_filename(file.filename)
+    if Path(filename).suffix.lower() not in {".csv", ".xlsx"}:
+        raise HTTPException(
+            status_code=400,
+            detail="Enterprise export preview hỗ trợ CSV hoặc XLSX.",
+        )
+    content = await _read_upload_content(file)
+    try:
+        dataframe = await run_in_threadpool(
+            _parse_hardware_content,
+            filename,
+            content,
+        )
+    except HTTPException:
+        raise
+    except (OSError, UnicodeError, ValueError, pd.errors.ParserError) as error:
+        logger.exception(
+            "Could not parse enterprise export from source %s",
+            source_system
+        )
+        raise HTTPException(
+            status_code=422,
+            detail="Không thể đọc file export doanh nghiệp.",
+        ) from error
+    return await run_in_threadpool(
+        analyze_enterprise_export,
+        dataframe,
+        source_system=source_system,
+        source_filename=filename,
+        source_sha256=hashlib.sha256(content).hexdigest(),
+        plant_id=plant_id,
+    )
 
 
 @router.post(

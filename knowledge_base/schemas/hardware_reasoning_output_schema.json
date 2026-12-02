@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aistudymate.local/schemas/hardware-reasoning-output-1.0.json",
+  "title": "Evidence-grounded hardware reasoning output",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "status",
+    "stages",
+    "knowledge_retrieval",
+    "epistemic_assessment",
+    "confidence_assessment",
+    "limitations"
+  ],
+  "properties": {
+    "schema_version": {"const": "1.0.0"},
+    "status": {
+      "enum": ["evidence_available", "insufficient_evidence"]
+    },
+    "stages": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["stage", "status", "summary"],
+        "properties": {
+          "stage": {
+            "enum": ["understand", "retrieve", "analyze", "correlate", "verify", "conclude"]
+          },
+          "status": {"type": "string"},
+          "summary": {"type": "string"},
+          "evidence_ids": {"type": "array", "items": {"type": "string"}},
+          "knowledge_ids": {"type": "array", "items": {"type": "string"}}
+        },
+        "additionalProperties": true
+      }
+    },
+    "knowledge_retrieval": {
+      "type": "object",
+      "required": ["status", "query", "hits", "coverage"],
+      "properties": {
+        "status": {"type": "string"},
+        "query": {"type": "string"},
+        "hits": {"type": "array", "items": {"type": "object"}},
+        "coverage": {"type": "object"}
+      },
+      "additionalProperties": true
+    },
+    "epistemic_assessment": {
+      "type": "object",
+      "required": [
+        "confirmed_observations",
+        "inferred_findings",
+        "hypotheses",
+        "missing_information",
+        "conflicting_sources"
+      ],
+      "properties": {
+        "confirmed_observations": {"type": "array", "items": {"type": "object"}},
+        "inferred_findings": {"type": "array", "items": {"type": "object"}},
+        "hypotheses": {"type": "array", "items": {"type": "object"}},
+        "missing_information": {"type": "array", "items": {"type": "object"}},
+        "conflicting_sources": {"type": "array", "items": {"type": "object"}}
+      },
+      "additionalProperties": true
+    },
+    "confidence_assessment": {
+      "type": "object",
+      "required": ["status", "probability_calibrated", "basis"],
+      "properties": {
+        "status": {"type": "string"},
+        "probability_calibrated": {"const": false},
+        "basis": {"type": "array", "items": {"type": "string"}}
+      },
+      "additionalProperties": true
+    },
+    "limitations": {"type": "array", "items": {"type": "string"}}
+  },
+  "additionalProperties": true
+}

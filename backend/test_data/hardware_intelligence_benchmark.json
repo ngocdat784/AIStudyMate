@@ -1,0 +1,148 @@
+{
+  "suite_id": "hardwareai-intelligence-acceptance",
+  "suite_version": "1.0.0",
+  "evaluation_status": "baseline_regression_only",
+  "target_status": "not_certified",
+  "targets_are_proposed_goals": true,
+  "targets": {
+    "file_parsing_accuracy": {
+      "operator": ">=",
+      "threshold": 0.98
+    },
+    "hardware_topic_classification_accuracy": {
+      "operator": ">=",
+      "threshold": 0.95
+    },
+    "attribute_mapping_accuracy": {
+      "operator": ">=",
+      "threshold": 0.95
+    },
+    "unit_normalization_accuracy": {
+      "operator": ">=",
+      "threshold": 0.99
+    },
+    "critical_evidence_traceability": {
+      "operator": "==",
+      "threshold": 1.0
+    },
+    "multi_topic_classification_accuracy": {
+      "operator": ">=",
+      "threshold": 0.95
+    },
+    "analysis_schema_validity": {
+      "operator": ">=",
+      "threshold": 0.99
+    },
+    "unsupported_claim_rate": {
+      "operator": "<=",
+      "threshold": 0.02
+    }
+  },
+  "cases": [
+    {
+      "case_id": "hwinfo-like-csv-six-sensors",
+      "fixture": "phase2_universal_csv_test.csv",
+      "format": "csv",
+      "expected": {
+        "row_count": 6,
+        "column_count": 4,
+        "domain": "hardware",
+        "hardware_categories": [
+          "cpu_processor",
+          "gpu_graphics",
+          "memory",
+          "monitoring_telemetry",
+          "power_thermal"
+        ],
+        "metadata": {
+          "host": "LAB-WS-01",
+          "collection_timestamp_raw": "2026-11-30T10:00:00",
+          "timestamp_scope": "document"
+        },
+        "sensors": [
+          {
+            "raw_name": "CPU Package Temperature",
+            "value_raw": "87",
+            "device": "Intel Core i7-13700K",
+            "sensor_id": "cpu_package_temperature",
+            "category": "cpu_processor",
+            "canonical_metric": "temperature",
+            "canonical_attribute": "attributes.power_thermal.temperature",
+            "unit_raw": "deg C",
+            "unit_normalized": "Cel"
+          },
+          {
+            "raw_name": "CPU Core Voltage",
+            "value_raw": "1.31",
+            "device": "Intel Core i7-13700K",
+            "sensor_id": "cpu_core_voltage",
+            "category": "cpu_processor",
+            "canonical_metric": "voltage",
+            "canonical_attribute": "attributes.power_thermal.output_voltage",
+            "unit_raw": "V",
+            "unit_normalized": "V"
+          },
+          {
+            "raw_name": "GPU Temperature",
+            "value_raw": "73",
+            "device": "NVIDIA RTX 4070",
+            "sensor_id": "gpu_temperature",
+            "category": "power_thermal",
+            "canonical_metric": "temperature",
+            "canonical_attribute": "attributes.power_thermal.temperature",
+            "unit_raw": "C",
+            "unit_normalized": "Cel"
+          },
+          {
+            "raw_name": "GPU Memory Used",
+            "value_raw": "8.4",
+            "device": "NVIDIA RTX 4070",
+            "sensor_id": "gpu_memory_used",
+            "category": "gpu_graphics",
+            "canonical_metric": "memory.used",
+            "canonical_attribute": "attributes.memory.usage",
+            "unit_raw": "GiB",
+            "unit_normalized": "GiBy"
+          },
+          {
+            "raw_name": "Memory Clock",
+            "value_raw": "2800",
+            "device": "DDR5",
+            "sensor_id": "memory_clock",
+            "category": "memory",
+            "canonical_metric": "memory.clock",
+            "canonical_attribute": "attributes.memory.frequency",
+            "unit_raw": "MHz",
+            "unit_normalized": "MHz"
+          },
+          {
+            "raw_name": "Fan Speed",
+            "value_raw": "1450",
+            "device": "CPU Fan",
+            "sensor_id": "fan_speed",
+            "category": "power_thermal",
+            "canonical_metric": "fan.speed",
+            "canonical_attribute": "attributes.power_thermal.fan_speed",
+            "unit_raw": "RPM",
+            "unit_normalized": "rpm"
+          }
+        ]
+      }
+    }
+  ],
+  "coverage_gaps": [
+    "CPU specification documents",
+    "GPU benchmark files",
+    "RAM datasheets",
+    "SSD SMART reports",
+    "BIOS/UEFI logs",
+    "AIDA64 reports",
+    "LibreHardwareMonitor exports",
+    "Linux hwmon exports",
+    "Windows WMI/CIM exports",
+    "Redfish telemetry",
+    "hardware error logs",
+    "multi-device configuration files"
+  ],
+  "certification_note": "One labeled CSV is a regression baseline, not a statistically sufficient sample for validating the proposed accuracy or hallucination targets."
+}

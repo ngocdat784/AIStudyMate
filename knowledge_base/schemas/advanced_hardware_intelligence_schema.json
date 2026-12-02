@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aistudymate.local/schemas/advanced-hardware-intelligence-1.0.json",
+  "title": "Advanced hardware intelligence output",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "benchmark_intelligence",
+    "performance_regression",
+    "predictive_monitoring",
+    "hardware_health_score",
+    "multi_device_comparison",
+    "automated_diagnostics",
+    "hardware_recommendations",
+    "continuous_learning",
+    "monitoring_integration"
+  ],
+  "properties": {
+    "schema_version": {"const": "1.0.0"},
+    "benchmark_intelligence": {"type": "object"},
+    "performance_regression": {"type": "object"},
+    "predictive_monitoring": {"type": "object"},
+    "hardware_health_score": {"type": "object"},
+    "multi_device_comparison": {"type": "object"},
+    "automated_diagnostics": {"type": "object"},
+    "hardware_recommendations": {"type": "array", "items": {"type": "object"}},
+    "continuous_learning": {"type": "object"},
+    "monitoring_integration": {"type": "object"}
+  },
+  "additionalProperties": true
+}

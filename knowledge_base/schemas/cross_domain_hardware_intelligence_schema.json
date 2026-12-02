@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aistudymate.local/schemas/cross-domain-hardware-intelligence-1.0.json",
+  "title": "Cross-domain hardware intelligence output",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "output_schema_id",
+    "status",
+    "observed_domain_count",
+    "observed_domains",
+    "source_count",
+    "evidence_count",
+    "evidence",
+    "modules",
+    "limitations"
+  ],
+  "properties": {
+    "schema_version": {"type": "string"},
+    "output_schema_id": {"type": "string", "format": "uri"},
+    "status": {"enum": ["available", "insufficient_data"]},
+    "observed_domain_count": {"type": "integer", "minimum": 0},
+    "observed_domains": {"type": "array", "items": {"type": "string"}},
+    "source_count": {"type": "integer", "minimum": 0},
+    "evidence_count": {"type": "integer", "minimum": 0},
+    "evidence": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "evidence_id",
+          "source_id",
+          "source_row",
+          "source_column",
+          "attribute",
+          "raw_value",
+          "analyzer_ids",
+          "domains"
+        ],
+        "properties": {
+          "evidence_id": {"type": "string"},
+          "source_id": {"type": "string"},
+          "source_sheet": {"type": ["string", "null"]},
+          "source_row": {"type": ["integer", "null"]},
+          "source_column": {"type": ["string", "null"]},
+          "attribute": {"type": ["string", "null"]},
+          "raw_value": {},
+          "unit_raw": {"type": ["string", "null"]},
+          "timestamp_utc": {"type": ["string", "null"]},
+          "analyzer_ids": {"type": "array", "items": {"type": "string"}},
+          "domains": {"type": "array", "items": {"type": "string"}}
+        },
+        "additionalProperties": true
+      }
+    },
+    "modules": {
+      "type": "object",
+      "required": [
+        "bottleneck",
+        "compatibility",
+        "root_cause",
+        "correlation",
+        "dependency",
+        "cross_file",
+        "temporal"
+      ],
+      "properties": {
+        "bottleneck": {"type": "object", "required": ["status"]},
+        "compatibility": {"type": "object", "required": ["status"]},
+        "root_cause": {"type": "object", "required": ["status"]},
+        "correlation": {"type": "object", "required": ["status"]},
+        "dependency": {"type": "object", "required": ["status"]},
+        "cross_file": {"type": "object", "required": ["status"]},
+        "temporal": {"type": "object", "required": ["status"]}
+      },
+      "additionalProperties": true
+    },
+    "limitations": {"type": "array", "items": {"type": "string"}}
+  },
+  "additionalProperties": true
+}

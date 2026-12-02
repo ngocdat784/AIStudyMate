@@ -1,0 +1,81 @@
+{
+  "taxonomy_id": "hardwareai-ot-equipment-taxonomy",
+  "version": "1.0.0",
+  "domain": "ot_equipment",
+  "components": [
+    {
+      "id": "plc",
+      "label": "Programmable logic controller",
+      "aliases": ["PLC", "programmable controller"],
+      "attributes": ["manufacturer", "model", "firmware_version", "status", "io_module", "process_tag"]
+    },
+    {
+      "id": "industrial_sensor",
+      "label": "Industrial sensor",
+      "aliases": ["process sensor", "field sensor"],
+      "attributes": ["measurement", "value", "unit", "timestamp", "alarm_code"]
+    },
+    {
+      "id": "motor",
+      "label": "Industrial motor",
+      "aliases": ["servo motor", "drive motor"],
+      "attributes": ["speed", "current", "temperature", "vibration", "status"]
+    },
+    {
+      "id": "drive",
+      "label": "Industrial drive",
+      "aliases": ["VFD", "variable frequency drive", "servo drive"],
+      "attributes": ["frequency", "current", "voltage", "fault_code", "status"]
+    },
+    {
+      "id": "actuator",
+      "label": "Industrial actuator",
+      "aliases": ["valve actuator", "linear actuator"],
+      "attributes": ["position", "command_state", "feedback_state", "status"]
+    },
+    {
+      "id": "industrial_robot",
+      "label": "Industrial robot",
+      "aliases": ["robot arm", "robotic cell"],
+      "attributes": ["controller", "program", "operating_state", "alarm_code"]
+    }
+  ],
+  "relationships": [
+    {
+      "from": "plc",
+      "to": "industrial_sensor",
+      "relation": "reads_or_receives_signal_from",
+      "evidence_required": ["explicit_io_or_tag_mapping"]
+    },
+    {
+      "from": "plc",
+      "to": "actuator",
+      "relation": "controls_or_receives_feedback_from",
+      "evidence_required": ["explicit_io_or_tag_mapping"]
+    },
+    {
+      "from": "drive",
+      "to": "motor",
+      "relation": "drives",
+      "evidence_required": ["explicit_device_reference"]
+    },
+    {
+      "from": "industrial_robot",
+      "to": "plc",
+      "relation": "exchanges_control_or_status_data_with",
+      "evidence_required": ["explicit_interface_or_tag_mapping"]
+    }
+  ],
+  "domain_boundary": {
+    "it_hardware": ["cpu", "gpu", "memory", "storage", "computer", "server", "workstation"],
+    "ot_equipment": ["plc", "industrial_sensor", "motor", "drive", "actuator", "industrial_robot"],
+    "mixed": "Use when a source record contains explicit evidence for both IT hardware and OT equipment; do not merge domains into one analyzer.",
+    "unclassified": "Use when the record lacks sufficient explicit domain evidence."
+  },
+  "safety": {
+    "read_only": true,
+    "control_commands_supported": false,
+    "write_operations_supported": false,
+    "diagnosis_requires_evidence": true
+  }
+}

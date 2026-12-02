@@ -446,6 +446,17 @@ class HardwareWorkbookAnalysisTests(unittest.TestCase):
             0,
         )
         self.assertTrue(analysis["raw_values_preserved"])
+        specialized = result["specialized_hardware_analysis"]
+        self.assertEqual(specialized["scope"], "per_sheet")
+        self.assertEqual(specialized["sheet_count"], 1)
+        power_analysis = specialized["sheets"][0]["analysis"]
+        power = next(
+            item
+            for item in power_analysis["analyzers"]
+            if item["analyzer_id"] == "power"
+        )
+        self.assertEqual(power["status"], "completed")
+        self.assertTrue(power["evidence"])
 
     def test_reads_sheets_independently_and_detects_phase_one_signatures(self):
         result = analyze_hardware_workbook(
@@ -468,6 +479,7 @@ class HardwareWorkbookAnalysisTests(unittest.TestCase):
             ingestion["sheets"][2]["detected_standards"],
             ["UEFI"],
         )
+
         self.assertEqual(
             result["standards_detection"]["SMBIOS"]["structures"],
             [0, 1, 2, 3, 4, 17],
@@ -577,6 +589,46 @@ class HardwareWorkbookAnalysisTests(unittest.TestCase):
             set(smbios_evidence[0]["matched_values"]),
             {"0", "1", "2", "3", "4", "17"},
         )
+
+    def test_specialized_analyzer_preserves_excel_rows_with_preamble(self):
+        workbook = Workbook()
+        worksheet = workbook.active
+        worksheet.title = "PMBus_Telemetry"
+        worksheet.append(["Hardware telemetry export"])
+        worksheet.append([])
+        worksheet.append([
+            "Sensor", "Value", "Unit", "Device", "Output Voltage",
+        ])
+        worksheet.append([
+            "CPU Package Temperature",
+            87,
+            "deg C",
+            "Intel Core i7",
+            "12 V",
+        ])
+        output = io.BytesIO()
+        workbook.save(output)
+
+        result = analyze_hardware_workbook(
+            "PMBus_Telemetry.xlsx",
+            output.getvalue(),
+        )
+
+        assert result is not None
+        sheet_analysis = result["specialized_hardware_analysis"]["sheets"][0]
+        cpu = next(
+            item
+            for item in sheet_analysis["analysis"]["analyzers"]
+            if item["analyzer_id"] == "cpu"
+        )
+        evidence = next(
+            item
+            for item in cpu["evidence"]
+            if item["attribute"] == "cpu.package_temperature"
+        )
+        self.assertEqual(evidence["source_row"], 4)
+        self.assertEqual(evidence["source_column"], "Value")
+        self.assertEqual(evidence["source_label_column"], "Sensor")
 
     def test_connectivity_workbook_has_domain_classification_and_evidence(self):
         result = analyze_hardware_workbook(

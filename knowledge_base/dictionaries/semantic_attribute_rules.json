@@ -1,0 +1,65 @@
+{
+  "version": "1.0.0",
+  "policy": "Map only when the alias, explicit unit dimension, and required hardware context agree. Preserve the source value and unit.",
+  "rules": [
+    {
+      "id": "cpu_temperature",
+      "aliases": ["CPU Temp", "CPU Temperature", "Processor Temperature"],
+      "target_attribute": "cpu_temperature",
+      "unit_dimension": "temperature",
+      "context_pattern": "\\b(cpu|processor)\\b"
+    },
+    {
+      "id": "cpu_package_temperature",
+      "aliases": ["CPU Package Temp", "CPU Package Temperature"],
+      "target_attribute": "cpu.package_temperature",
+      "unit_dimension": "temperature",
+      "context_pattern": "\\b(cpu|processor)\\b"
+    },
+    {
+      "id": "cpu_core_voltage_reported",
+      "aliases": ["Core VID", "CPU Core VID", "CPU Core Voltage"],
+      "target_attribute": "cpu.core_voltage_reported",
+      "unit_dimension": "voltage",
+      "context_pattern": "\\b(cpu|processor|intel\\s+core|amd\\s+(ryzen|epyc|threadripper)|xeon)\\b",
+      "require_device_context": true
+    },
+    {
+      "id": "gpu_core_clock",
+      "aliases": ["GPU Core Clock", "GPU Clock", "Graphics Clock"],
+      "target_attribute": "gpu.clock",
+      "unit_dimension": "frequency",
+      "context_pattern": "\\b(gpu|graphics|nvidia|geforce|radeon|intel\\s+arc)\\b"
+    },
+    {
+      "id": "gpu_memory_clock",
+      "aliases": ["GPU Memory Clock", "VRAM Clock", "Video Memory Clock"],
+      "target_attribute": "gpu.memory_clock",
+      "unit_dimension": "frequency",
+      "context_pattern": "\\b(gpu|graphics|nvidia|geforce|radeon|vram|video\\s+memory)\\b"
+    },
+    {
+      "id": "ram_speed",
+      "aliases": ["RAM Speed", "Memory Speed", "DRAM Speed"],
+      "target_by_unit_dimension": {
+        "data_rate": "memory.data_rate",
+        "frequency": "memory.frequency"
+      },
+      "context_pattern": "\\b(ram|memory|dram|dimm|ddr[0-9]|lpddr|gddr|hbm)\\b"
+    },
+    {
+      "id": "ssd_life_remaining",
+      "aliases": ["SSD Life Remaining", "Storage Life Remaining", "Drive Life Remaining"],
+      "target_attribute": "storage.life_remaining_percent",
+      "unit_dimension": "percentage",
+      "context_pattern": "\\b(ssd|storage|drive|disk|nvme)\\b"
+    },
+    {
+      "id": "storage_percentage_used",
+      "aliases": ["SSD Percentage Used", "Storage Percentage Used", "Drive Percentage Used"],
+      "target_attribute": "storage.percentage_used",
+      "unit_dimension": "percentage",
+      "context_pattern": "\\b(ssd|storage|drive|disk|nvme)\\b"
+    }
+  ]
+}

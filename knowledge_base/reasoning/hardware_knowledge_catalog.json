@@ -1,0 +1,77 @@
+{
+  "version": "1.0.0",
+  "source_id": "hardwareai_project_curated",
+  "content_policy": "Project-authored diagnostic guidance only; external specification and vendor-document text is not embedded.",
+  "coverage": {
+    "technical_specifications": "catalogued_only_until_use_rights_are_verified",
+    "hardware_attributes": "available_in_attribute_dictionary",
+    "device_models": "no_vendor_model_corpus_loaded",
+    "firmware_information": "no_vendor_firmware_corpus_loaded",
+    "compatibility_rules": "available_as_explicit_rule_checks",
+    "benchmark_methodology": "project_authored_checklist",
+    "error_code_dictionary": "no_vendor_code_corpus_loaded",
+    "known_hardware_issues": "project_authored_hypotheses"
+  },
+  "records": [
+    {
+      "id": "ssd-sustained-write-investigation",
+      "title": "Investigating reduced sustained SSD write throughput",
+      "knowledge_type": "known_issue_hypothesis",
+      "topics": ["ssd", "nvme", "storage", "write", "throughput", "speed", "slow", "cache", "temperature", "firmware", "ổ cứng", "tốc độ ghi", "ghi chậm"],
+      "summary": "A lower sustained-write result than a short burst is a symptom with multiple possible explanations, not a diagnosis. Compare equivalent workloads and device state; investigate cache behavior, thermal state, background activity, power-management state, host limits, and device health without assuming one cause.",
+      "claim_status": "hypothesis_guidance",
+      "evidence_to_confirm": ["timestamped throughput samples", "workload and test settings", "device identity and capacity", "temperature and power state", "vendor health report", "firmware and driver versions"],
+      "source_id": "hardwareai_project_curated"
+    },
+    {
+      "id": "benchmark-comparability-checklist",
+      "title": "Benchmark comparability checklist",
+      "knowledge_type": "benchmark_methodology",
+      "topics": ["benchmark", "performance", "comparison", "ssd", "cpu", "gpu", "throughput", "latency", "so sánh", "hiệu năng"],
+      "summary": "Treat benchmark comparisons as comparable only after checking workload, software and benchmark version, run duration, warm-up, device state, firmware, host configuration, power and thermal conditions. An unmatched setting weakens the comparison and must be recorded as a limitation.",
+      "claim_status": "project_authored_methodology",
+      "evidence_to_confirm": ["benchmark identity and version", "workload parameters", "host and device configuration", "run timestamps", "thermal and power conditions"],
+      "source_id": "hardwareai_project_curated"
+    },
+    {
+      "id": "hardware-error-code-provenance",
+      "title": "Hardware error-code provenance requirements",
+      "knowledge_type": "error_code_methodology",
+      "topics": ["error", "error code", "diagnostic", "firmware", "vendor", "namespace", "lỗi", "mã lỗi"],
+      "summary": "Do not interpret an error code without its originating component, vendor or protocol namespace, firmware or driver context, and source reference. The same displayed token may have different meanings across products; an unmatched code remains unresolved.",
+      "claim_status": "project_authored_methodology",
+      "evidence_to_confirm": ["raw code and message", "component and exact model", "vendor or protocol namespace", "firmware or driver version", "source document and revision"],
+      "source_id": "hardwareai_project_curated"
+    },
+    {
+      "id": "firmware-and-device-source-verification",
+      "title": "Verifying device and firmware claims",
+      "knowledge_type": "firmware_methodology",
+      "topics": ["firmware", "bios", "uefi", "device model", "model", "version", "compatibility", "firmware update", "phiên bản"],
+      "summary": "Model-specific specifications, firmware advisories, compatibility lists, and recommended updates require an exact device identity and a versioned, permitted manufacturer source. A catalog entry or a similar model is not proof that a claim applies.",
+      "claim_status": "project_authored_methodology",
+      "evidence_to_confirm": ["manufacturer and exact model or part number", "current firmware version", "source URL and document revision", "applicability statement"],
+      "source_id": "hardwareai_project_curated"
+    },
+    {
+      "id": "compatibility-evidence-policy",
+      "title": "Compatibility requires explicit paired specifications",
+      "knowledge_type": "compatibility_methodology",
+      "topics": ["compatibility", "socket", "memory", "pcie", "psu", "connector", "motherboard", "tương thích"],
+      "summary": "A compatibility result requires explicit evidence for both sides of the comparison and the same intended system. Unknown support, physical clearance, firmware support, and manufacturer qualification remain unknown rather than being inferred from a component name.",
+      "claim_status": "project_authored_methodology",
+      "evidence_to_confirm": ["both component specifications", "system or host identity", "source and revision for each specification"],
+      "source_id": "hardwareai_project_curated"
+    },
+    {
+      "id": "restricted-standard-content-policy",
+      "title": "Restricted standards content is excluded from retrieval",
+      "knowledge_type": "source_use_policy",
+      "topics": ["PCI-SIG", "PCIe", "standard", "specification", "license", "commercial AI", "permission", "tiêu chuẩn"],
+      "summary": "The project license registry marks PCI-SIG specification text as requiring written permission for commercial AI development. This knowledge base stores source metadata and original structural mappings only; do not retrieve, embed, reproduce, or train on restricted specification text without documented authorization.",
+      "claim_status": "project_policy",
+      "evidence_to_confirm": ["source-specific license review", "written permission where required", "document version and permitted use"],
+      "source_id": "hardwareai_project_curated"
+    }
+  ]
+}

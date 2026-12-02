@@ -30,6 +30,18 @@ from app.services.hardware_domain_validation import validate_gpu_graphics_data
 from app.services.hardware_domain_validation import validate_memory_data
 from app.services.hardware_domain_validation import validate_storage_reliability_data
 from app.services.hardware_domain_validation import validate_power_thermal_data
+from app.services.specialized_hardware_analyzers import (
+    analyze_specialized_hardware,
+    get_specialized_analyzer_schemas,
+)
+from app.services.cross_domain_hardware_intelligence import (
+    analyze_cross_domain_hardware,
+    has_cross_domain_hardware_signals,
+)
+from app.services.hardware_reasoning_service import build_hardware_reasoning
+from app.services.advanced_hardware_intelligence import (
+    analyze_advanced_hardware_intelligence,
+)
 
 
 MAX_WORKBOOK_ROWS = 100_000
@@ -3114,6 +3126,12 @@ def analyze_hardware_workbook(
         sheets,
     )
     if test_suite_result is not None:
+        test_suite_result["hardware_reasoning"] = build_hardware_reasoning(
+            test_suite_result
+        )
+        test_suite_result["advanced_hardware_intelligence"] = (
+            analyze_advanced_hardware_intelligence(test_suite_result)
+        )
         return test_suite_result
 
     data_sheets = [
@@ -3179,7 +3197,19 @@ def analyze_hardware_workbook(
     hardware_signals = {
         "SMBIOS", "DMI", "UEFI", "ACPI", "CIM", "REDFISH", "IPMI", "UEFI_PI"
     } | _BUS_CONNECTIVITY_STANDARD_IDS | _CPU_PROCESSOR_STANDARD_IDS | _GPU_GRAPHICS_STANDARD_IDS | _MEMORY_STANDARD_IDS | _STORAGE_RELIABILITY_STANDARD_IDS | _POWER_THERMAL_STANDARD_IDS
-    if not detected_ids.intersection(hardware_signals) and not has_power_thermal_measurements:
+    has_cross_domain_signals = any(
+        sheet.dataframe is not None
+        and has_cross_domain_hardware_signals(
+            sheet.dataframe,
+            profile_hardware_dataframe(sheet.dataframe),
+        )
+        for sheet in data_sheets
+    )
+    if (
+        not detected_ids.intersection(hardware_signals)
+        and not has_power_thermal_measurements
+        and not has_cross_domain_signals
+    ):
         return None
 
     categories = _classify_hardware_domains(sheets)
@@ -4088,7 +4118,52 @@ def analyze_hardware_workbook(
         )
         if phase_one_test_report is not None:
             hardware_workbook_analysis["phase1_test_report"] = phase_one_test_report
-    return {
+    specialized_sheet_analyses = []
+    cross_domain_sources = []
+    for sheet in data_sheets:
+        if sheet.dataframe is None:
+            continue
+        sheet.dataframe.attrs["source_filename"] = filename
+        sheet.dataframe.attrs["source_sheet"] = sheet.name
+        sheet.dataframe.attrs["source_rows_are_excel_indices"] = True
+        hardware_profile = profile_hardware_dataframe(sheet.dataframe)
+        specialized_analysis = None
+        if hardware_profile["hardware_categories"]:
+            specialized_analysis = analyze_specialized_hardware(
+                sheet.dataframe,
+                hardware_profile=hardware_profile,
+            )
+            specialized_sheet_analyses.append({
+                "sheet_name": sheet.name,
+                "analysis": specialized_analysis,
+            })
+        if has_cross_domain_hardware_signals(
+            sheet.dataframe,
+            hardware_profile,
+        ):
+            cross_domain_sources.append({
+                "source_id": filename,
+                "source_sheet": sheet.name,
+                "dataframe": sheet.dataframe,
+                "hardware_profile": hardware_profile,
+                "specialized_hardware_analysis": specialized_analysis,
+            })
+    specialized_schemas = get_specialized_analyzer_schemas()
+    specialized_hardware_analysis = {
+        "schema_version": "1.0.0",
+        "output_schema_id": specialized_schemas["output_schema"]["$id"],
+        "scope": "per_sheet",
+        "sheet_count": len(specialized_sheet_analyses),
+        "analyzed_sheet_count": sum(
+            item["analysis"]["completed_count"] > 0
+            for item in specialized_sheet_analyses
+        ),
+        "sheets": specialized_sheet_analyses,
+    }
+    cross_domain_hardware_intelligence = analyze_cross_domain_hardware(
+        cross_domain_sources
+    )
+    result = {
         "analysis_type": analysis_type,
         "title": (
             "Phân tích bus và kết nối phần cứng"
@@ -4174,6 +4249,10 @@ def analyze_hardware_workbook(
         "storage_validation": storage_validation,
         "ingestion": ingestion,
         "hardware_workbook_analysis": hardware_workbook_analysis,
+        "specialized_hardware_analysis": specialized_hardware_analysis,
+        "cross_domain_hardware_intelligence": (
+            cross_domain_hardware_intelligence
+        ),
         "standards_detection": _standards_detection_report(
             standard_map,
             smbios_structures,
@@ -4185,3 +4264,19 @@ def analyze_hardware_workbook(
             "by_sheet": unknown_by_sheet,
         },
     }
+    result["hardware_reasoning"] = build_hardware_reasoning(result)
+    result["advanced_hardware_intelligence"] = (
+        analyze_advanced_hardware_intelligence(
+            result,
+            sources=[
+                {
+                    "source_id": filename,
+                    "source_sheet": sheet.name,
+                    "dataframe": sheet.dataframe,
+                }
+                for sheet in data_sheets
+                if sheet.dataframe is not None
+            ],
+        )
+    )
+    return result

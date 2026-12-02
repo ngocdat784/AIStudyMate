@@ -128,6 +128,75 @@ class IndustrialFileIntegrationTests(unittest.TestCase):
         self.assertIn("Date", body["required_fields"])
         self.assertIn("Production", body["required_fields"])
 
+    def test_enterprise_registry_separates_catalogued_sources_from_live_adapters(self):
+        response = self.client.get("/api/integrations/enterprise/registry")
+
+        self.assertEqual(response.status_code, 200, response.text)
+        body = response.json()
+        self.assertFalse(body["live_connectors_enabled"])
+        self.assertFalse(body["control_or_write_operations_enabled"])
+        self.assertEqual(
+            {source["id"] for source in body["sources"]},
+            {
+                "erp",
+                "mes",
+                "scada",
+                "plc",
+                "cmms",
+                "monitoring",
+                "hardware_management",
+            },
+        )
+        self.assertTrue(
+            all(source["live_adapter"] == "not_connected" for source in body["sources"])
+        )
+
+    def test_enterprise_preview_preserves_lineage_and_separates_it_from_ot(self):
+        response = self.client.post(
+            "/api/integrations/enterprise/preview",
+            data={
+                "source_system": "monitoring",
+                "plant_id": str(self.plant_id),
+            },
+            files=self._file(
+                "Asset ID,Device Type,Metric Name,Value,Unit\n"
+                "host-01,CPU,CPU Package Temperature,85,deg C\n"
+                "plc-01,PLC,Line Pressure,4.2,bar\n"
+                "edge-01,GPU and PLC,Device Status,normal,\n"
+                "misc-01,Sensor,Temperature,35,deg C\n"
+                "bmc-01,Management Controller,Firmware Version,2.1,\n"
+            ),
+        )
+
+        self.assertEqual(response.status_code, 200, response.text)
+        body = response.json()
+        self.assertEqual(body["status"], "completed_with_warnings")
+        self.assertEqual(body["domain_summary"]["it_hardware"], 1)
+        self.assertEqual(body["domain_summary"]["ot_equipment"], 1)
+        self.assertEqual(body["domain_summary"]["mixed"], 1)
+        self.assertEqual(body["domain_summary"]["unclassified"], 2)
+        self.assertEqual(body["domain_summary"]["row_count"], 5)
+        self.assertEqual(body["source"]["system"], "monitoring")
+        self.assertEqual(body["source"]["plant_id"], self.plant_id)
+        self.assertFalse(body["source"]["source_rows_persisted"])
+        self.assertEqual(
+            body["records"][0]["raw_values"]["Metric Name"],
+            "CPU Package Temperature",
+        )
+        self.assertEqual(body["records"][1]["canonical_fields"]["asset_id"], "plc-01")
+        self.assertEqual(
+            body["specialized_analysis"]["ot_equipment"]["telemetry_record_count"],
+            1,
+        )
+        self.assertEqual(
+            body["records"][1]["asset_key"],
+            f"{self.plant_id}:monitoring:plc-01",
+        )
+        self.assertIsNotNone(body["specialized_analysis"]["it_hardware"])
+        self.assertTrue(
+            any("live" in item.lower() for item in body["limitations"])
+        )
+
     def test_preview_suggests_mapping_without_persisting_source_rows(self):
         response = self.client.post(
             "/api/integrations/preview",

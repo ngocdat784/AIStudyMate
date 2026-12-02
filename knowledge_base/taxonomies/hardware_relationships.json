@@ -1,5 +1,5 @@
 {
-  "version": "1.2.0",
+  "version": "1.3.0",
   "relationships": [
     {"from": "system", "relation": "contains", "to": "motherboard"},
     {"from": "motherboard", "relation": "hosts", "to": "cpu"},
@@ -14,6 +14,20 @@
     {"from": "m2_module", "relation": "uses_interface", "to": "bus_connectivity"},
     {"from": "storage", "relation": "uses_protocol", "to": "storage_interface"},
     {"from": "usb_host", "relation": "connects", "to": "usb_device"},
-    {"from": "sdio_host", "relation": "connects", "to": "sdio_device"}
+    {"from": "sdio_host", "relation": "connects", "to": "sdio_device"},
+    {"from": "cpu", "relation": "connects_via_socket", "to": "motherboard"},
+    {"from": "motherboard", "relation": "provides_socket", "to": "cpu_socket"},
+    {"from": "cpu", "relation": "seated_in", "to": "cpu_socket"},
+    {"from": "cpu", "relation": "uses", "to": "memory_controller"},
+    {"from": "memory_controller", "relation": "controls", "to": "memory"},
+    {"from": "gpu", "relation": "connects_via", "to": "pcie_link"},
+    {"from": "gpu", "relation": "powered_by", "to": "power_supply"},
+    {"from": "gpu", "relation": "uses_power_connector", "to": "power_connector"},
+    {"from": "power_supply", "relation": "provides", "to": "power_connector"},
+    {"from": "storage", "relation": "uses_protocol", "to": "nvme"},
+    {"from": "nvme", "relation": "transports_over", "to": "pcie_link"},
+    {"from": "cpu", "relation": "cooled_by", "to": "cooling_system"},
+    {"from": "gpu", "relation": "cooled_by", "to": "cooling_system"},
+    {"from": "thermal_throttling", "relation": "may_be_caused_by", "to": "thermal_limit"}
   ]
 }

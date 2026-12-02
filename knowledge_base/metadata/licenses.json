@@ -1,7 +1,8 @@
 {
-  "version": "1.8.0",
+  "version": "1.9.0",
   "policy": "Do not infer permission to redistribute, commercialize, or train models from public accessibility.",
   "sources": [
+    {"source_id": "hardwareai_project_curated", "license": "Project-authored internal guidance; repository ownership and distribution terms apply", "commercial_use": "owner_policy_review_required", "redistribution": "owner_policy_review_required", "ai_training": "not_authorized", "rag_use": "internal_project_content", "reviewed_at": "2026-12-01", "notes": "Original diagnostic heuristics and methodology only. This entry does not authorize reuse of any external standard, vendor document, or third-party data."},
     {"source_id": "dmtf_smbios", "license": "not_reviewed", "commercial_use": "not_verified", "redistribution": "not_verified", "ai_training": "not_verified", "reviewed_at": null, "notes": "Check the specific specification's copyright and distribution terms before collecting or using document text."},
     {"source_id": "dmtf_cim", "license": "not_reviewed", "commercial_use": "not_verified", "redistribution": "not_verified", "ai_training": "not_verified", "reviewed_at": null, "notes": "Review DMTF terms for each document and version."},
     {"source_id": "uefi_specifications", "license": "not_reviewed", "commercial_use": "not_verified", "redistribution": "not_verified", "ai_training": "not_verified", "reviewed_at": null, "notes": "Review UEFI Forum terms for each specification and version."},

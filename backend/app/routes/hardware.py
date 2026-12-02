@@ -72,6 +72,7 @@ from app.services.hardware_comparison_service import (
     compare_hardware_periods,
 )
 from app.services.hardware_workbook_analysis import analyze_hardware_workbook
+from app.services.hardware_reasoning_service import build_hardware_reasoning
 from app.services.universal_file_intelligence import (
     SUPPORTED_EXTENSIONS,
     detect_delimited_header,
@@ -767,6 +768,12 @@ async def analyze_hardware(
                 analyze_hardware_dataframe,
                 dataframe,
             )
+        if custom_prompt.strip() or "hardware_reasoning" not in response:
+            response["hardware_reasoning"] = await run_in_threadpool(
+                build_hardware_reasoning,
+                response,
+                query=custom_prompt.strip() or None,
+            )
         if custom_prompt.strip():
             try:
                 response["custom_prompt_response"] = (
@@ -1058,6 +1065,11 @@ def process_hardware_analysis_job(job_id: str) -> None:
                 progress=35,
             )
             response = analyze_hardware_dataframe(dataframe)
+        if custom_prompt.strip() or "hardware_reasoning" not in response:
+            response["hardware_reasoning"] = build_hardware_reasoning(
+                response,
+                query=custom_prompt.strip() or None,
+            )
         if custom_prompt:
             update_hardware_analysis_job_stage(
                 job_id,

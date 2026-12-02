@@ -1,6 +1,7 @@
 {
-  "version": "1.8.0",
+  "version": "1.9.0",
   "sources": [
+    {"id": "hardwareai_project_curated", "name": "HardwareAI project-authored diagnostic guidance", "url": null, "topics": ["SSD troubleshooting hypotheses", "benchmark comparability", "error-code provenance", "firmware verification", "compatibility evidence"], "status": "project_authored_internal", "retrieved_at": null, "version": "1.0.0"},
     {"id": "dmtf_smbios", "name": "DMTF SMBIOS", "url": "https://www.dmtf.org/standards/smbios", "topics": ["SMBIOS"], "status": "catalogued_not_downloaded", "retrieved_at": null, "version": null},
     {"id": "dmtf_cim", "name": "DMTF CIM", "url": "https://www.dmtf.org/standards/cim", "topics": ["CIM"], "status": "catalogued_not_downloaded", "retrieved_at": null, "version": null},
     {"id": "uefi_specifications", "name": "UEFI Specifications", "url": "https://uefi.org/specifications", "topics": ["UEFI", "ACPI", "UEFI PI"], "status": "catalogued_not_downloaded", "retrieved_at": null, "version": null},

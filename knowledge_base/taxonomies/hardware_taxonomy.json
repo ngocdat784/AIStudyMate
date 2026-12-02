@@ -1,0 +1,129 @@
+{
+  "version": "1.0.0",
+  "components": [
+    {
+      "id": "cpu",
+      "label": "Processor",
+      "category": "cpu_processor",
+      "aliases": ["cpu", "processor", "xeon", "core i3", "core i5", "core i7", "core i9", "ryzen", "epyc", "threadripper"],
+      "vendors": [
+        {"id": "intel", "aliases": ["intel"]},
+        {"id": "amd", "aliases": ["amd"]},
+        {"id": "arm", "aliases": ["arm"]},
+        {"id": "risc_v", "aliases": ["risc-v", "riscv"]}
+      ],
+      "architectures": [
+        {"id": "x86_64", "aliases": ["x86-64", "x86_64", "x64", "amd64", "intel64"]},
+        {"id": "arm64", "aliases": ["arm64", "aarch64"]},
+        {"id": "risc_v", "aliases": ["risc-v", "riscv"]}
+      ]
+    },
+    {
+      "id": "gpu",
+      "label": "Graphics processor",
+      "category": "gpu_graphics",
+      "aliases": ["gpu", "graphics", "nvidia", "geforce", "radeon", "intel arc"],
+      "vendors": [
+        {"id": "nvidia", "aliases": ["nvidia"]},
+        {"id": "amd", "aliases": ["amd"]},
+        {"id": "intel", "aliases": ["intel"]}
+      ],
+      "architectures": [
+        {"id": "ada", "aliases": ["ada"]},
+        {"id": "blackwell", "aliases": ["blackwell"]},
+        {"id": "rdna", "aliases": ["rdna", "rdna 2", "rdna 3", "rdna 4"]}
+      ]
+    },
+    {
+      "id": "memory",
+      "label": "System and graphics memory",
+      "category": "memory",
+      "aliases": ["memory", "ram", "dram", "dimm", "sodimm", "ddr4", "ddr5", "ddr6", "lpddr", "gddr", "hbm"],
+      "vendors": [],
+      "architectures": [],
+      "technologies": ["DDR4", "DDR5", "DDR6", "LPDDR", "GDDR", "HBM"]
+    },
+    {
+      "id": "storage",
+      "label": "Storage device",
+      "category": "storage",
+      "aliases": ["storage", "ssd", "hdd", "nvme", "sata", "sas", "scsi"],
+      "vendors": [],
+      "architectures": [],
+      "interfaces": ["SATA", "SAS", "NVMe", "SCSI"]
+    },
+    {
+      "id": "motherboard",
+      "label": "Motherboard",
+      "category": "system_firmware",
+      "aliases": ["motherboard", "baseboard", "mainboard"],
+      "vendors": [],
+      "architectures": [],
+      "interfaces": []
+    },
+    {
+      "id": "power_supply",
+      "label": "Power supply",
+      "category": "power_thermal",
+      "aliases": ["power supply", "psu", "atx power supply"],
+      "vendors": [],
+      "architectures": [],
+      "interfaces": []
+    },
+    {
+      "id": "cooling_system",
+      "label": "Cooling system",
+      "category": "power_thermal",
+      "aliases": ["cpu cooler", "gpu cooler", "cooling system", "heatsink", "heat sink", "fan", "pump", "radiator"],
+      "vendors": [],
+      "architectures": [],
+      "interfaces": []
+    },
+    {
+      "id": "memory_controller",
+      "label": "Memory controller",
+      "category": "cpu",
+      "aliases": ["memory controller", "integrated memory controller"],
+      "vendors": [],
+      "architectures": [],
+      "interfaces": []
+    },
+    {
+      "id": "pcie_link",
+      "label": "PCI Express link",
+      "category": "bus_connectivity",
+      "aliases": ["pcie", "pcie link", "pci express link"],
+      "vendors": [],
+      "architectures": [],
+      "interfaces": ["PCIe"]
+    },
+    {
+      "id": "nvme",
+      "label": "NVMe interface",
+      "category": "storage",
+      "aliases": ["nvme"],
+      "vendors": [],
+      "architectures": [],
+      "interfaces": ["NVMe"]
+    },
+    {
+      "id": "power_connector",
+      "label": "Hardware power connector",
+      "category": "power_thermal",
+      "aliases": ["12v-2x6", "12vhpwr", "gpu power connector"],
+      "vendors": [],
+      "architectures": [],
+      "interfaces": []
+    },
+    {
+      "id": "cpu_socket",
+      "label": "CPU socket",
+      "category": "system_firmware",
+      "aliases": ["cpu socket", "processor socket"],
+      "vendors": [],
+      "architectures": [],
+      "interfaces": []
+    }
+  ],
+  "relationship_evidence_policy": "A catalog relationship is domain knowledge only. Report a dataset relationship as observed only when an explicit row or field links the endpoints; co-occurrence alone is insufficient."
+}

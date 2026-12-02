@@ -1,0 +1,69 @@
+{
+  "version": "1.0.0",
+  "mode": "read_only_file_export_preview",
+  "live_connectors_enabled": false,
+  "control_or_write_operations_enabled": false,
+  "sources": [
+    {
+      "id": "erp",
+      "label": "ERP",
+      "data_surfaces": ["asset registry", "owner", "purchase and warranty metadata"],
+      "file_preview": "supported",
+      "live_adapter": "not_connected",
+      "likely_domains": ["it_hardware", "ot_equipment", "unclassified"]
+    },
+    {
+      "id": "mes",
+      "label": "MES",
+      "data_surfaces": ["equipment identity", "line and process context", "production state"],
+      "file_preview": "supported",
+      "live_adapter": "not_connected",
+      "likely_domains": ["ot_equipment", "it_hardware", "mixed"]
+    },
+    {
+      "id": "scada",
+      "label": "SCADA",
+      "data_surfaces": ["tag telemetry", "alarm and process state"],
+      "file_preview": "supported",
+      "live_adapter": "not_connected",
+      "likely_domains": ["ot_equipment"]
+    },
+    {
+      "id": "plc",
+      "label": "PLC",
+      "data_surfaces": ["controller inventory", "I/O and process tags"],
+      "file_preview": "supported",
+      "live_adapter": "not_connected",
+      "likely_domains": ["ot_equipment"]
+    },
+    {
+      "id": "cmms",
+      "label": "CMMS",
+      "data_surfaces": ["maintenance work orders", "service and repair history"],
+      "file_preview": "supported",
+      "live_adapter": "not_connected",
+      "likely_domains": ["ot_equipment", "it_hardware", "unclassified"]
+    },
+    {
+      "id": "monitoring",
+      "label": "Monitoring systems",
+      "data_surfaces": ["metrics", "events", "alerts"],
+      "file_preview": "supported",
+      "live_adapter": "not_connected",
+      "likely_domains": ["it_hardware", "ot_equipment", "mixed"]
+    },
+    {
+      "id": "hardware_management",
+      "label": "Hardware management",
+      "data_surfaces": ["IT inventory", "firmware", "management controller reports"],
+      "file_preview": "supported",
+      "live_adapter": "not_connected",
+      "likely_domains": ["it_hardware"]
+    }
+  ],
+  "domain_policy": {
+    "values": ["it_hardware", "ot_equipment", "mixed", "unclassified"],
+    "classification_basis": "row-level explicit field names and values; source-system selection alone is not proof of asset domain",
+    "raw_data_policy": "preserve all original columns and values"
+  }
+}

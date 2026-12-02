@@ -1712,9 +1712,13 @@ class HardwareAnalysisTests(unittest.TestCase):
             audit_arguments["prompt_version"],
             "hardware_custom_prompt_v1",
         )
+        audited_report = audit_arguments["input_data"]["analysis_result"]
+        self.assertEqual(audited_report["summary"], report["summary"])
         self.assertEqual(
-            audit_arguments["input_data"]["analysis_result"],
-            report,
+            audited_report["hardware_reasoning"][
+                "knowledge_retrieval"
+            ]["query"],
+            "Giải thích xu hướng sản lượng.",
         )
         self.assertEqual(
             audit_arguments["input_data"]["custom_prompt"],
