@@ -1,0 +1,33 @@
+name: Production health checks
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check-production:
+    name: Check public production endpoints
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check Railway liveness and database readiness
+        run: |
+          set -euo pipefail
+          for endpoint in \
+            https://aistudymate-production.up.railway.app/health/live \
+            https://aistudymate-production.up.railway.app/health/ready; do
+            curl --fail --silent --show-error --retry 2 --retry-delay 3 \
+              --max-time 20 --write-out "\nHTTP %{http_code}; total %{time_total}s\n" \
+              "$endpoint"
+          done
+      - name: Check Vercel frontend
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --retry 2 --retry-delay 3 \
+            --max-time 20 --output /dev/null \
+            --write-out "Vercel frontend HTTP %{http_code}; total %{time_total}s\n" \
+            https://ai-study-mate-eosin.vercel.app/

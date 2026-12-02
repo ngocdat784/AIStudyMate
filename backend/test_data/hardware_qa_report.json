@@ -1,0 +1,818 @@
+{
+  "suite_id": "hardwareai-intelligence-acceptance",
+  "suite_version": "1.0.0",
+  "evaluation_status": "baseline_regression_only",
+  "target_status": "not_certified",
+  "generated_at": "2026-12-02T03:36:06.211341+00:00",
+  "case_count": 1,
+  "passed_case_count": 1,
+  "failed_case_ids": [],
+  "metrics": {
+    "file_parsing_accuracy": {
+      "numerator": 1,
+      "denominator": 1,
+      "observed_rate": 1.0,
+      "target": {
+        "operator": ">=",
+        "threshold": 0.98
+      },
+      "target_comparison": "meets_target",
+      "certification_status": "observed_not_certified",
+      "by_group": {
+        "cpu_processor": {
+          "numerator": 1,
+          "denominator": 1,
+          "observed_rate": 1.0,
+          "target": {
+            "operator": ">=",
+            "threshold": 0.98
+          },
+          "target_comparison": "meets_target",
+          "certification_status": "observed_not_certified"
+        },
+        "gpu_graphics": {
+          "numerator": 1,
+          "denominator": 1,
+          "observed_rate": 1.0,
+          "target": {
+            "operator": ">=",
+            "threshold": 0.98
+          },
+          "target_comparison": "meets_target",
+          "certification_status": "observed_not_certified"
+        },
+        "hwinfo_like_export": {
+          "numerator": 1,
+          "denominator": 1,
+          "observed_rate": 1.0,
+          "target": {
+            "operator": ">=",
+            "threshold": 0.98
+          },
+          "target_comparison": "meets_target",
+          "certification_status": "observed_not_certified"
+        },
+        "memory": {
+          "numerator": 1,
+          "denominator": 1,
+          "observed_rate": 1.0,
+          "target": {
+            "operator": ">=",
+            "threshold": 0.98
+          },
+          "target_comparison": "meets_target",
+          "certification_status": "observed_not_certified"
+        },
+        "monitoring_telemetry": {
+          "numerator": 1,
+          "denominator": 1,
+          "observed_rate": 1.0,
+          "target": {
+            "operator": ">=",
+            "threshold": 0.98
+          },
+          "target_comparison": "meets_target",
+          "certification_status": "observed_not_certified"
+        },
+        "multi_topic_hardware_telemetry": {
+          "numerator": 1,
+          "denominator": 1,
+          "observed_rate": 1.0,
+          "target": {
+            "operator": ">=",
+            "threshold": 0.98
+          },
+          "target_comparison": "meets_target",
+          "certification_status": "observed_not_certified"
+        },
+        "power_thermal": {
+          "numerator": 1,
+          "denominator": 1,
+          "observed_rate": 1.0,
+          "target": {
+            "operator": ">=",
+            "threshold": 0.98
+          },
+          "target_comparison": "meets_target",
+          "certification_status": "observed_not_certified"
+        }
+      }
+    },
+    "hardware_topic_classification_accuracy": {
+      "numerator": 1,
+      "denominator": 1,
+      "observed_rate": 1.0,
+      "target": {
+        "operator": ">=",
+        "threshold": 0.95
+      },
+      "target_comparison": "meets_target",
+      "certification_status": "observed_not_certified",
+      "by_group": {
+        "cpu_processor": {
+          "numerator": 1,
+          "denominator": 1,
+          "observed_rate": 1.0,
+          "target": {
+            "operator": ">=",
+            "threshold": 0.95
+          },
+          "target_comparison": "meets_target",
+          "certification_status": "observed_not_certified"
+        },
+        "gpu_graphics": {
+          "numerator": 1,
+          "denominator": 1,
+          "observed_rate": 1.0,
+          "target": {
+            "operator": ">=",
+            "threshold": 0.95
+          },
+          "target_comparison": "meets_target",
+          "certification_status": "observed_not_certified"
+        },
+        "hwinfo_like_export": {
+          "numerator": 1,
+          "denominator": 1,
+          "observed_rate": 1.0,
+          "target": {
+            "operator": ">=",
+            "threshold": 0.95
+          },
+          "target_comparison": "meets_target",
+          "certification_status": "observed_not_certified"
+        },
+        "memory": {
+          "numerator": 1,
+          "denominator": 1,
+          "observed_rate": 1.0,
+          "target": {
+            "operator": ">=",
+            "threshold": 0.95
+          },
+          "target_comparison": "meets_target",
+          "certification_status": "observed_not_certified"
+        },
+        "monitoring_telemetry": {
+          "numerator": 1,
+          "denominator": 1,
+          "observed_rate": 1.0,
+          "target": {
+            "operator": ">=",
+            "threshold": 0.95
+          },
+          "target_comparison": "meets_target",
+          "certification_status": "observed_not_certified"
+        },
+        "multi_topic_hardware_telemetry": {
+          "numerator": 1,
+          "denominator": 1,
+          "observed_rate": 1.0,
+          "target": {
+            "operator": ">=",
+            "threshold": 0.95
+          },
+          "target_comparison": "meets_target",
+          "certification_status": "observed_not_certified"
+        },
+        "power_thermal": {
+          "numerator": 1,
+          "denominator": 1,
+          "observed_rate": 1.0,
+          "target": {
+            "operator": ">=",
+            "threshold": 0.95
+          },
+          "target_comparison": "meets_target",
+          "certification_status": "observed_not_certified"
+        }
+      }
+    },
+    "attribute_mapping_accuracy": {
+      "numerator": 6,
+      "denominator": 6,
+      "observed_rate": 1.0,
+      "target": {
+        "operator": ">=",
+        "threshold": 0.95
+      },
+      "target_comparison": "meets_target",
+      "certification_status": "observed_not_certified",
+      "by_group": {
+        "cpu_processor": {
+          "numerator": 2,
+          "denominator": 2,
+          "observed_rate": 1.0,
+          "target": {
+            "operator": ">=",
+            "threshold": 0.95
+          },
+          "target_comparison": "meets_target",
+          "certification_status": "observed_not_certified"
+        },
+        "gpu_graphics": {
+          "numerator": 1,
+          "denominator": 1,
+          "observed_rate": 1.0,
+          "target": {
+            "operator": ">=",
+            "threshold": 0.95
+          },
+          "target_comparison": "meets_target",
+          "certification_status": "observed_not_certified"
+        },
+        "hwinfo_like_export": {
+          "numerator": 6,
+          "denominator": 6,
+          "observed_rate": 1.0,
+          "target": {
+            "operator": ">=",
+            "threshold": 0.95
+          },
+          "target_comparison": "meets_target",
+          "certification_status": "observed_not_certified"
+        },
+        "memory": {
+          "numerator": 1,
+          "denominator": 1,
+          "observed_rate": 1.0,
+          "target": {
+            "operator": ">=",
+            "threshold": 0.95
+          },
+          "target_comparison": "meets_target",
+          "certification_status": "observed_not_certified"
+        },
+        "multi_topic_hardware_telemetry": {
+          "numerator": 6,
+          "denominator": 6,
+          "observed_rate": 1.0,
+          "target": {
+            "operator": ">=",
+            "threshold": 0.95
+          },
+          "target_comparison": "meets_target",
+          "certification_status": "observed_not_certified"
+        },
+        "power_thermal": {
+          "numerator": 2,
+          "denominator": 2,
+          "observed_rate": 1.0,
+          "target": {
+            "operator": ">=",
+            "threshold": 0.95
+          },
+          "target_comparison": "meets_target",
+          "certification_status": "observed_not_certified"
+        }
+      }
+    },
+    "unit_normalization_accuracy": {
+      "numerator": 6,
+      "denominator": 6,
+      "observed_rate": 1.0,
+      "target": {
+        "operator": ">=",
+        "threshold": 0.99
+      },
+      "target_comparison": "meets_target",
+      "certification_status": "observed_not_certified",
+      "by_group": {
+        "cpu_processor": {
+          "numerator": 2,
+          "denominator": 2,
+          "observed_rate": 1.0,
+          "target": {
+            "operator": ">=",
+            "threshold": 0.99
+          },
+          "target_comparison": "meets_target",
+          "certification_status": "observed_not_certified"
+        },
+        "gpu_graphics": {
+          "numerator": 1,
+          "denominator": 1,
+          "observed_rate": 1.0,
+          "target": {
+            "operator": ">=",
+            "threshold": 0.99
+          },
+          "target_comparison": "meets_target",
+          "certification_status": "observed_not_certified"
+        },
+        "hwinfo_like_export": {
+          "numerator": 6,
+          "denominator": 6,
+          "observed_rate": 1.0,
+          "target": {
+            "operator": ">=",
+            "threshold": 0.99
+          },
+          "target_comparison": "meets_target",
+          "certification_status": "observed_not_certified"
+        },
+        "memory": {
+          "numerator": 1,
+          "denominator": 1,
+          "observed_rate": 1.0,
+          "target": {
+            "operator": ">=",
+            "threshold": 0.99
+          },
+          "target_comparison": "meets_target",
+          "certification_status": "observed_not_certified"
+        },
+        "multi_topic_hardware_telemetry": {
+          "numerator": 6,
+          "denominator": 6,
+          "observed_rate": 1.0,
+          "target": {
+            "operator": ">=",
+            "threshold": 0.99
+          },
+          "target_comparison": "meets_target",
+          "certification_status": "observed_not_certified"
+        },
+        "power_thermal": {
+          "numerator": 2,
+          "denominator": 2,
+          "observed_rate": 1.0,
+          "target": {
+            "operator": ">=",
+            "threshold": 0.99
+          },
+          "target_comparison": "meets_target",
+          "certification_status": "observed_not_certified"
+        }
+      }
+    },
+    "critical_evidence_traceability": {
+      "numerator": 6,
+      "denominator": 6,
+      "observed_rate": 1.0,
+      "target": {
+        "operator": "==",
+        "threshold": 1.0
+      },
+      "target_comparison": "meets_target",
+      "certification_status": "observed_not_certified",
+      "by_group": {
+        "cpu_processor": {
+          "numerator": 2,
+          "denominator": 2,
+          "observed_rate": 1.0,
+          "target": {
+            "operator": "==",
+            "threshold": 1.0
+          },
+          "target_comparison": "meets_target",
+          "certification_status": "observed_not_certified"
+        },
+        "gpu_graphics": {
+          "numerator": 1,
+          "denominator": 1,
+          "observed_rate": 1.0,
+          "target": {
+            "operator": "==",
+            "threshold": 1.0
+          },
+          "target_comparison": "meets_target",
+          "certification_status": "observed_not_certified"
+        },
+        "hwinfo_like_export": {
+          "numerator": 6,
+          "denominator": 6,
+          "observed_rate": 1.0,
+          "target": {
+            "operator": "==",
+            "threshold": 1.0
+          },
+          "target_comparison": "meets_target",
+          "certification_status": "observed_not_certified"
+        },
+        "memory": {
+          "numerator": 1,
+          "denominator": 1,
+          "observed_rate": 1.0,
+          "target": {
+            "operator": "==",
+            "threshold": 1.0
+          },
+          "target_comparison": "meets_target",
+          "certification_status": "observed_not_certified"
+        },
+        "multi_topic_hardware_telemetry": {
+          "numerator": 6,
+          "denominator": 6,
+          "observed_rate": 1.0,
+          "target": {
+            "operator": "==",
+            "threshold": 1.0
+          },
+          "target_comparison": "meets_target",
+          "certification_status": "observed_not_certified"
+        },
+        "power_thermal": {
+          "numerator": 2,
+          "denominator": 2,
+          "observed_rate": 1.0,
+          "target": {
+            "operator": "==",
+            "threshold": 1.0
+          },
+          "target_comparison": "meets_target",
+          "certification_status": "observed_not_certified"
+        }
+      }
+    },
+    "multi_topic_classification_accuracy": {
+      "numerator": 1,
+      "denominator": 1,
+      "observed_rate": 1.0,
+      "target": {
+        "operator": ">=",
+        "threshold": 0.95
+      },
+      "target_comparison": "meets_target",
+      "certification_status": "observed_not_certified",
+      "by_group": {
+        "cpu_processor": {
+          "numerator": 1,
+          "denominator": 1,
+          "observed_rate": 1.0,
+          "target": {
+            "operator": ">=",
+            "threshold": 0.95
+          },
+          "target_comparison": "meets_target",
+          "certification_status": "observed_not_certified"
+        },
+        "gpu_graphics": {
+          "numerator": 1,
+          "denominator": 1,
+          "observed_rate": 1.0,
+          "target": {
+            "operator": ">=",
+            "threshold": 0.95
+          },
+          "target_comparison": "meets_target",
+          "certification_status": "observed_not_certified"
+        },
+        "hwinfo_like_export": {
+          "numerator": 1,
+          "denominator": 1,
+          "observed_rate": 1.0,
+          "target": {
+            "operator": ">=",
+            "threshold": 0.95
+          },
+          "target_comparison": "meets_target",
+          "certification_status": "observed_not_certified"
+        },
+        "memory": {
+          "numerator": 1,
+          "denominator": 1,
+          "observed_rate": 1.0,
+          "target": {
+            "operator": ">=",
+            "threshold": 0.95
+          },
+          "target_comparison": "meets_target",
+          "certification_status": "observed_not_certified"
+        },
+        "monitoring_telemetry": {
+          "numerator": 1,
+          "denominator": 1,
+          "observed_rate": 1.0,
+          "target": {
+            "operator": ">=",
+            "threshold": 0.95
+          },
+          "target_comparison": "meets_target",
+          "certification_status": "observed_not_certified"
+        },
+        "multi_topic_hardware_telemetry": {
+          "numerator": 1,
+          "denominator": 1,
+          "observed_rate": 1.0,
+          "target": {
+            "operator": ">=",
+            "threshold": 0.95
+          },
+          "target_comparison": "meets_target",
+          "certification_status": "observed_not_certified"
+        },
+        "power_thermal": {
+          "numerator": 1,
+          "denominator": 1,
+          "observed_rate": 1.0,
+          "target": {
+            "operator": ">=",
+            "threshold": 0.95
+          },
+          "target_comparison": "meets_target",
+          "certification_status": "observed_not_certified"
+        }
+      }
+    },
+    "analysis_schema_validity": {
+      "numerator": 1,
+      "denominator": 1,
+      "observed_rate": 1.0,
+      "target": {
+        "operator": ">=",
+        "threshold": 0.99
+      },
+      "target_comparison": "meets_target",
+      "certification_status": "observed_not_certified",
+      "by_group": {
+        "cpu_processor": {
+          "numerator": 1,
+          "denominator": 1,
+          "observed_rate": 1.0,
+          "target": {
+            "operator": ">=",
+            "threshold": 0.99
+          },
+          "target_comparison": "meets_target",
+          "certification_status": "observed_not_certified"
+        },
+        "gpu_graphics": {
+          "numerator": 1,
+          "denominator": 1,
+          "observed_rate": 1.0,
+          "target": {
+            "operator": ">=",
+            "threshold": 0.99
+          },
+          "target_comparison": "meets_target",
+          "certification_status": "observed_not_certified"
+        },
+        "hwinfo_like_export": {
+          "numerator": 1,
+          "denominator": 1,
+          "observed_rate": 1.0,
+          "target": {
+            "operator": ">=",
+            "threshold": 0.99
+          },
+          "target_comparison": "meets_target",
+          "certification_status": "observed_not_certified"
+        },
+        "memory": {
+          "numerator": 1,
+          "denominator": 1,
+          "observed_rate": 1.0,
+          "target": {
+            "operator": ">=",
+            "threshold": 0.99
+          },
+          "target_comparison": "meets_target",
+          "certification_status": "observed_not_certified"
+        },
+        "monitoring_telemetry": {
+          "numerator": 1,
+          "denominator": 1,
+          "observed_rate": 1.0,
+          "target": {
+            "operator": ">=",
+            "threshold": 0.99
+          },
+          "target_comparison": "meets_target",
+          "certification_status": "observed_not_certified"
+        },
+        "multi_topic_hardware_telemetry": {
+          "numerator": 1,
+          "denominator": 1,
+          "observed_rate": 1.0,
+          "target": {
+            "operator": ">=",
+            "threshold": 0.99
+          },
+          "target_comparison": "meets_target",
+          "certification_status": "observed_not_certified"
+        },
+        "power_thermal": {
+          "numerator": 1,
+          "denominator": 1,
+          "observed_rate": 1.0,
+          "target": {
+            "operator": ">=",
+            "threshold": 0.99
+          },
+          "target_comparison": "meets_target",
+          "certification_status": "observed_not_certified"
+        }
+      }
+    },
+    "unsupported_claim_rate": {
+      "numerator": 0,
+      "denominator": 0,
+      "observed_rate": null,
+      "target": {
+        "operator": "<=",
+        "threshold": 0.02
+      },
+      "target_comparison": "not_measured",
+      "certification_status": "not_measured",
+      "by_group": {}
+    },
+    "critical_issue_detection_accuracy": {
+      "numerator": 0,
+      "denominator": 0,
+      "observed_rate": null,
+      "target": {
+        "operator": ">=",
+        "threshold": 0.95
+      },
+      "target_comparison": "not_measured",
+      "certification_status": "not_measured",
+      "by_group": {}
+    }
+  },
+  "cases": [
+    {
+      "case_id": "hwinfo-like-csv-six-sensors",
+      "fixture": "phase2_universal_csv_test.csv",
+      "format": "csv",
+      "groups": [
+        "cpu_processor",
+        "gpu_graphics",
+        "hwinfo_like_export",
+        "memory",
+        "monitoring_telemetry",
+        "multi_topic_hardware_telemetry",
+        "power_thermal"
+      ],
+      "case_groups": [
+        "hwinfo_like_export",
+        "multi_topic_hardware_telemetry"
+      ],
+      "checks": {
+        "row_count": true,
+        "column_count": true,
+        "domain": true,
+        "hardware_categories": true,
+        "analysis_schema_validity": true,
+        "document_metadata": true
+      },
+      "sensor_checks": {
+        "CPU Package Temperature": {
+          "sensor_id": true,
+          "category": true,
+          "canonical_metric": true,
+          "canonical_attribute": true,
+          "unit_raw": true,
+          "unit_normalized": true,
+          "evidence": true
+        },
+        "CPU Core Voltage": {
+          "sensor_id": true,
+          "category": true,
+          "canonical_metric": true,
+          "canonical_attribute": true,
+          "unit_raw": true,
+          "unit_normalized": true,
+          "evidence": true
+        },
+        "GPU Temperature": {
+          "sensor_id": true,
+          "category": true,
+          "canonical_metric": true,
+          "canonical_attribute": true,
+          "unit_raw": true,
+          "unit_normalized": true,
+          "evidence": true
+        },
+        "GPU Memory Used": {
+          "sensor_id": true,
+          "category": true,
+          "canonical_metric": true,
+          "canonical_attribute": true,
+          "unit_raw": true,
+          "unit_normalized": true,
+          "evidence": true
+        },
+        "Memory Clock": {
+          "sensor_id": true,
+          "category": true,
+          "canonical_metric": true,
+          "canonical_attribute": true,
+          "unit_raw": true,
+          "unit_normalized": true,
+          "evidence": true
+        },
+        "Fan Speed": {
+          "sensor_id": true,
+          "category": true,
+          "canonical_metric": true,
+          "canonical_attribute": true,
+          "unit_raw": true,
+          "unit_normalized": true,
+          "evidence": true
+        }
+      },
+      "sensor_categories": {
+        "CPU Package Temperature": "cpu_processor",
+        "CPU Core Voltage": "cpu_processor",
+        "GPU Temperature": "power_thermal",
+        "GPU Memory Used": "gpu_graphics",
+        "Memory Clock": "memory",
+        "Fan Speed": "power_thermal"
+      },
+      "passed": true,
+      "expected_hardware_topics": [
+        "cpu_processor",
+        "gpu_graphics",
+        "memory",
+        "monitoring_telemetry",
+        "power_thermal"
+      ]
+    }
+  ],
+  "coverage_matrix": [
+    {
+      "family": "CPU specifications",
+      "status": "not_covered",
+      "ground_truth_cases": 0
+    },
+    {
+      "family": "GPU benchmarks",
+      "status": "not_covered",
+      "ground_truth_cases": 0
+    },
+    {
+      "family": "RAM datasheets",
+      "status": "not_covered",
+      "ground_truth_cases": 0
+    },
+    {
+      "family": "SSD SMART and NVMe Health",
+      "status": "not_covered",
+      "ground_truth_cases": 0
+    },
+    {
+      "family": "BIOS/UEFI logs",
+      "status": "not_covered",
+      "ground_truth_cases": 0
+    },
+    {
+      "family": "ACPI and SMBIOS",
+      "status": "not_covered",
+      "ground_truth_cases": 0
+    },
+    {
+      "family": "PCIe and USB device information",
+      "status": "not_covered",
+      "ground_truth_cases": 0
+    },
+    {
+      "family": "Redfish and IPMI telemetry",
+      "status": "not_covered",
+      "ground_truth_cases": 0
+    },
+    {
+      "family": "HWiNFO and AIDA64 exports",
+      "status": "partial",
+      "ground_truth_cases": 1,
+      "covered_variants": [
+        "HWiNFO-like CSV"
+      ]
+    },
+    {
+      "family": "Linux hwmon and Windows WMI/CIM",
+      "status": "not_covered",
+      "ground_truth_cases": 0
+    },
+    {
+      "family": "Hardware error logs",
+      "status": "not_covered",
+      "ground_truth_cases": 0
+    },
+    {
+      "family": "Multi-device and multi-topic configuration",
+      "status": "partial",
+      "ground_truth_cases": 1,
+      "covered_variants": [
+        "multi-topic sensor CSV, one host"
+      ]
+    }
+  ],
+  "coverage_gaps": [
+    "CPU specification documents",
+    "GPU benchmark files",
+    "RAM datasheets",
+    "SSD SMART and NVMe Health reports",
+    "BIOS/UEFI logs",
+    "ACPI and SMBIOS files",
+    "PCIe and USB device information",
+    "Redfish and IPMI telemetry",
+    "AIDA64 exports",
+    "LibreHardwareMonitor exports",
+    "Linux hwmon exports",
+    "Windows WMI/CIM exports",
+    "hardware error logs",
+    "multi-device configuration files with multiple hosts/devices"
+  ],
+  "certification_note": "One labeled CSV is a regression baseline, not a statistically sufficient sample for validating the proposed accuracy or hallucination targets."
+}

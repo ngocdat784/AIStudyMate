@@ -2,6 +2,11 @@ import json
 from pathlib import Path
 
 from app.routes.hardware import _parse_hardware_content
+from app.services.hardware_qa_evaluator import (
+    build_hardware_qa_report,
+    evaluate_hardware_qa_case,
+    failed_hardware_qa_case,
+)
 from app.services.hardware_service import analyze_hardware_dataframe
 
 
@@ -28,6 +33,7 @@ def test_hardware_benchmark_tracks_proposed_targets_without_certifying_them():
     assert suite["target_status"] == "not_certified"
     assert suite["targets_are_proposed_goals"] is True
     assert len(suite["cases"]) == 1
+    assert len(suite["coverage_matrix"]) == 12
     assert len(suite["coverage_gaps"]) >= 10
     assert len(dataframe) == expected["row_count"]
     assert len(dataframe.columns) == expected["column_count"]
@@ -110,3 +116,49 @@ def test_hardware_benchmark_records_analyzer_versions_and_rejects_extra_metrics(
         == specialized["analyzer_versions"][item["analyzer_id"]]
         for item in specialized["analyzers"]
     )
+
+
+def test_qa_evaluator_reports_ground_truth_metrics_by_hardware_group():
+    suite, case, dataframe, result = _benchmark_case()
+    case_result = evaluate_hardware_qa_case(case, dataframe, result)
+    report = build_hardware_qa_report(suite, [case_result])
+
+    assert report["evaluation_status"] == "baseline_regression_only"
+    assert report["target_status"] == "not_certified"
+    assert report["case_count"] == 1
+    assert report["passed_case_count"] == 1
+    assert report["failed_case_ids"] == []
+
+    metrics = report["metrics"]
+    assert metrics["file_parsing_accuracy"]["numerator"] == 1
+    assert metrics["file_parsing_accuracy"]["denominator"] == 1
+    assert metrics["hardware_topic_classification_accuracy"]["observed_rate"] == 1
+    assert metrics["attribute_mapping_accuracy"]["numerator"] == 6
+    assert metrics["attribute_mapping_accuracy"]["denominator"] == 6
+    assert metrics["unit_normalization_accuracy"]["numerator"] == 6
+    assert metrics["critical_evidence_traceability"]["numerator"] == 6
+    assert metrics["critical_evidence_traceability"]["by_group"]["cpu_processor"][
+        "denominator"
+    ] == 2
+    assert metrics["critical_issue_detection_accuracy"]["observed_rate"] is None
+    assert metrics["critical_issue_detection_accuracy"][
+        "certification_status"
+    ] == "not_measured"
+    assert metrics["unsupported_claim_rate"]["observed_rate"] is None
+    assert metrics["unsupported_claim_rate"]["target_comparison"] == "not_measured"
+
+
+def test_qa_evaluator_keeps_execution_failures_in_metric_denominators():
+    suite = json.loads(BENCHMARK_PATH.read_text(encoding="utf-8"))
+    case = suite["cases"][0]
+    failed_case = failed_hardware_qa_case(
+        case,
+        error_type="ParserError",
+    )
+    report = build_hardware_qa_report(suite, [failed_case])
+
+    assert report["failed_case_ids"] == [case["case_id"]]
+    assert report["metrics"]["file_parsing_accuracy"]["denominator"] == 1
+    assert report["metrics"]["attribute_mapping_accuracy"]["denominator"] == 6
+    assert report["metrics"]["attribute_mapping_accuracy"]["numerator"] == 0
+    assert report["cases"][0]["error_type"] == "ParserError"

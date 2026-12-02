@@ -7,7 +7,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 import re
 from typing import Any, Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 import zipfile
 
 import pandas as pd
@@ -73,6 +73,7 @@ from app.services.hardware_comparison_service import (
 )
 from app.services.hardware_workbook_analysis import analyze_hardware_workbook
 from app.services.hardware_reasoning_service import build_hardware_reasoning
+from app.services.hardware_knowledge_base import load_knowledge_json
 from app.services.universal_file_intelligence import (
     SUPPORTED_EXTENSIONS,
     detect_delimited_header,
@@ -127,6 +128,11 @@ class HardwareReportExportRequest(BaseModel):
     payload: dict[str, Any]
 
 logger = logging.getLogger(__name__)
+HARDWARE_ANALYSIS_ORCHESTRATOR_VERSION = "1.0.0"
+HARDWARE_ANALYSIS_CONTRACT_VERSION = "1.0.0"
+HARDWARE_ANALYSIS_CONTEXT_SCHEMA = load_knowledge_json(
+    "schemas/hardware_analysis_context_schema.json"
+)
 MAX_FILE_SIZE = 10 * 1024 * 1024
 MAX_MULTIPLE_FILES = 10
 MAX_MULTIPLE_TOTAL_SIZE = 25 * 1024 * 1024
@@ -673,6 +679,7 @@ def _save_hardware_history_safely(
     dataset_id: str | None = None,
     source_file_sha256: str | None = None,
     plant_id: int | None = None,
+    algorithm_version: str = "hardware-analysis-v1",
 ) -> int | None:
     """Save analysis history without breaking a successful analysis response."""
     try:
@@ -692,7 +699,7 @@ def _save_hardware_history_safely(
             dataset_id=dataset_id,
             plant_id=plant_id,
             source_file_sha256=source_file_sha256,
-            algorithm_version="hardware-analysis-v1",
+            algorithm_version=algorithm_version,
             ai_status=encoded_result.get("ai_status"),
             evidence=encoded_result.get("evidence"),
             result_data=encoded_result,
@@ -705,6 +712,99 @@ def _save_hardware_history_safely(
             analysis_type,
         )
         return None
+
+
+def _build_hardware_analysis_context(
+    result_data: dict[str, Any],
+    *,
+    source_filename: str,
+    source_sha256: str,
+    file_size_bytes: int,
+    universal_intelligence: dict[str, Any] | None,
+) -> dict[str, Any]:
+    stage_outputs = (
+        ("dataset_classification", "dataset_classification"),
+        ("hardware_profile", "hardware_profile"),
+        ("telemetry", "telemetry"),
+        ("specialized_hardware_analysis", "specialized_hardware_analysis"),
+        (
+            "cross_domain_hardware_intelligence",
+            "cross_domain_hardware_intelligence",
+        ),
+        ("hardware_reasoning", "hardware_reasoning"),
+        ("advanced_hardware_intelligence", "advanced_hardware_intelligence"),
+        ("unified_analysis", "unified_analysis"),
+    )
+    executed_stages = [
+        {
+            "id": stage_id,
+            "status": (
+                "completed"
+                if result_data.get(output_key) is not None
+                else "not_run"
+            ),
+        }
+        for stage_id, output_key in stage_outputs
+    ]
+    specialized = result_data.get("specialized_hardware_analysis")
+    analyzer_versions = (
+        specialized.get("analyzer_versions", {})
+        if isinstance(specialized, dict)
+        else {}
+    )
+    evidence = result_data.get("evidence")
+    evidence_reference_count = len(evidence) if isinstance(evidence, list) else 0
+    if isinstance(specialized, dict):
+        evidence_reference_count += sum(
+            len(analyzer.get("evidence", []))
+            for analyzer in specialized.get("analyzers", [])
+            if isinstance(analyzer, dict)
+            and isinstance(analyzer.get("evidence"), list)
+        )
+    telemetry = result_data.get("telemetry")
+    if isinstance(telemetry, dict):
+        telemetry_records = telemetry.get("records")
+        if isinstance(telemetry_records, list):
+            evidence_reference_count += sum(
+                record.get("source_row") is not None
+                for record in telemetry_records
+                if isinstance(record, dict)
+            )
+    return {
+        "contract_version": HARDWARE_ANALYSIS_CONTRACT_VERSION,
+        "run_id": str(uuid4()),
+        "orchestrator": {
+            "id": "hardware_upload_analysis",
+            "version": HARDWARE_ANALYSIS_ORCHESTRATOR_VERSION,
+        },
+        "source": {
+            "filename": Path(source_filename).name,
+            "sha256": source_sha256,
+            "file_size_bytes": file_size_bytes,
+            "format": Path(source_filename).suffix.lower().lstrip("."),
+            "row_count": (
+                universal_intelligence.get("row_count")
+                if universal_intelligence is not None
+                else None
+            ),
+            "column_count": (
+                universal_intelligence.get("column_count")
+                if universal_intelligence is not None
+                else None
+            ),
+            "table_count": (
+                universal_intelligence.get("table_count")
+                if universal_intelligence is not None
+                else None
+            ),
+        },
+        "pipeline": {
+            "stages": executed_stages,
+            "analyzer_versions": analyzer_versions,
+            "ai_status": result_data.get("ai_status", "not_reported"),
+            "evidence_reference_count": evidence_reference_count,
+        },
+    }
 
 
 def _upload_sha256(file: UploadFile) -> str:
@@ -740,6 +840,7 @@ async def analyze_hardware(
             allow_documents=True,
         )
         content = await _read_upload_content(file)
+        source_sha256 = hashlib.sha256(content).hexdigest()
         workbook_response = None
         if extension == ".xlsx":
             workbook_response = await run_in_threadpool(
@@ -790,6 +891,7 @@ async def analyze_hardware(
                     "Không thể tạo phản hồi theo prompt riêng. "
                     "Kết quả phân tích chính vẫn được giữ nguyên."
                 )
+        universal_intelligence = None
         try:
             universal_intelligence = await run_in_threadpool(
                 parse_universal_file,
@@ -802,15 +904,38 @@ async def analyze_hardware(
                 "Universal file intelligence metadata unavailable: %s",
                 type(error).__name__,
             )
-        _save_hardware_history_safely(
+        analysis_context = _build_hardware_analysis_context(
+            response,
+            source_filename=file.filename or "",
+            source_sha256=source_sha256,
+            file_size_bytes=len(content),
+            universal_intelligence=universal_intelligence,
+        )
+        context_validation = validate_instance_against_schema(
+            analysis_context,
+            HARDWARE_ANALYSIS_CONTEXT_SCHEMA,
+        )
+        if not context_validation["valid"]:
+            raise ValueError(
+                "Hardware analysis context failed schema validation: "
+                f"{context_validation['errors']}"
+            )
+        response["analysis_context"] = analysis_context
+        analysis_history_id = _save_hardware_history_safely(
             db,
             creator_user_id=user.id,
-            source_file_sha256=_upload_sha256(file),
+            source_file_sha256=source_sha256,
             analysis_type="hardware_analysis",
             title="Phân tích dữ liệu phần cứng",
             source_filename=file.filename,
             result_data=response,
+            algorithm_version=(
+                "hardware-upload-orchestrator-"
+                f"{HARDWARE_ANALYSIS_ORCHESTRATOR_VERSION}"
+            ),
         )
+        if analysis_history_id is not None:
+            response["analysis_history_id"] = analysis_history_id
         return {
             **response,
             "data_quality": response["data_quality"],
@@ -826,7 +951,10 @@ async def analyze_hardware(
         logger.exception("Hardware analysis failed")
         raise HTTPException(
             status_code=500,
-            detail=str(error),
+            detail=(
+                "Không thể hoàn tất phân tích phần cứng. "
+                "Dùng header X-Request-ID để tra cứu log."
+            ),
         ) from error
 
 

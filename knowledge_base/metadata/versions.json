@@ -1,9 +1,9 @@
 {
   "pack_id": "hardwareai-knowledge-foundation",
-  "pack_version": "1.15.0",
+  "pack_version": "1.16.0",
   "schema_version": "1.0.0",
   "created_at": "2026-11-28",
-  "status": "hardware_intelligence_benchmark_baseline",
+  "status": "system_integration_analysis_contract",
   "documents_embedded": false,
-  "notes": "Adds a labeled hardware intelligence CSV benchmark baseline with proposed acceptance targets, regression checks for parsing, topic/attribute/unit mapping, evidence, and schema validity, plus explicit per-analyzer and orchestrator version metadata. The baseline is not statistically sufficient to certify the proposed targets."
+  "notes": "Adds a schema-validated hardware analysis context that traces uploaded file hashes through the orchestrator, analyzer versions, evidence summary, and persisted history. The existing hardware analyzer regression baseline and enterprise read-only integration foundation remain in place; this does not certify platform-wide targets or claim all legacy APIs have been migrated."
 }

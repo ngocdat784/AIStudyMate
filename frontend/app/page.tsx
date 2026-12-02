@@ -579,6 +579,29 @@ type HardwareResult = {
   custom_prompt_response?: string;
   custom_prompt_error?: string;
   analysis_history_id?: number | null;
+  analysis_context?: {
+    contract_version: string;
+    run_id: string;
+    orchestrator: {
+      id: string;
+      version: string;
+    };
+    source: {
+      filename: string;
+      sha256: string;
+      file_size_bytes: number;
+      format: string;
+      row_count: number | null;
+      column_count: number | null;
+      table_count: number | null;
+    };
+    pipeline: {
+      stages: Array<{ id: string; status: "completed" | "not_run" }>;
+      analyzer_versions: Record<string, string>;
+      ai_status: string;
+      evidence_reference_count: number;
+    };
+  };
 };
 
 type ExportSectionKey =
@@ -3473,6 +3496,22 @@ export default function Home() {
                 <p>
                   <AIText>{result.summary}</AIText>
                 </p>
+
+                {result.analysis_context && (
+                  <div className="analysis-trace">
+                    <span>
+                      Run {result.analysis_context.run_id.slice(0, 8)} ·{" "}
+                      {result.analysis_context.source.format.toUpperCase()} ·{" "}
+                      SHA-256{" "}
+                      {result.analysis_context.source.sha256.slice(0, 12)}
+                    </span>
+                    {result.analysis_history_id && (
+                      <Link href="/history">
+                        Lịch sử #{result.analysis_history_id}
+                      </Link>
+                    )}
+                  </div>
+                )}
 
               </div>
 

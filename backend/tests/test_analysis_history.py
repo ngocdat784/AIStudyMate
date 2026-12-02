@@ -1,7 +1,9 @@
 import io
 import unittest
 from datetime import datetime
+from pathlib import Path
 from typing import Iterator
+from uuid import UUID
 from unittest.mock import patch
 
 import pandas as pd
@@ -226,7 +228,7 @@ class AnalysisHistoryAPITests(unittest.TestCase):
                 response = self.client.get("/api/history", params=params)
                 self.assertEqual(response.status_code, 422)
 
-    def test_hardware_analyze_saves_history_without_changing_response(self):
+    def test_hardware_analyze_returns_versioned_trace_and_links_history(self):
         analysis_result = {
             "title": "Hardware analysis",
             "summary": "Analysis summary.",
@@ -250,15 +252,139 @@ class AnalysisHistoryAPITests(unittest.TestCase):
             )
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json(), analysis_result)
+        payload = response.json()
+        self.assertEqual(payload["title"], analysis_result["title"])
+        self.assertEqual(payload["summary"], analysis_result["summary"])
+        context = payload["analysis_context"]
+        self.assertEqual(context["contract_version"], "1.0.0")
+        self.assertEqual(context["orchestrator"]["id"], "hardware_upload_analysis")
+        self.assertEqual(context["source"]["filename"], "production.csv")
+        self.assertEqual(len(context["source"]["sha256"]), 64)
+        self.assertEqual(
+            context["source"]["file_size_bytes"],
+            len(b"Model,Production\nA,100\n"),
+        )
+        self.assertEqual(context["pipeline"]["ai_status"], "not_reported")
+        UUID(context["run_id"])
+        self.assertTrue(response.headers.get("X-Request-ID"))
+        self.assertIsNotNone(payload["analysis_history_id"])
         with Session(self.engine) as session:
-            history = session.scalar(select(AnalysisHistory))
+            history = session.get(AnalysisHistory, payload["analysis_history_id"])
             self.assertIsNotNone(history)
             assert history is not None
             self.assertEqual(history.analysis_type, "hardware_analysis")
             self.assertEqual(history.source_filename, "production.csv")
             self.assertEqual(history.summary, "Analysis summary.")
-            self.assertEqual(history.result_data, analysis_result)
+            self.assertEqual(
+                history.result_data["analysis_context"]["run_id"],
+                context["run_id"],
+            )
+            self.assertEqual(
+                history.source_file_sha256,
+                context["source"]["sha256"],
+            )
+            self.assertEqual(
+                history.algorithm_version,
+                "hardware-upload-orchestrator-1.0.0",
+            )
+        history_response = self.client.get(
+            f"/api/history/{payload['analysis_history_id']}"
+        )
+        self.assertEqual(history_response.status_code, 200)
+        self.assertEqual(
+            history_response.json()["result_data"]["analysis_context"]["run_id"],
+            context["run_id"],
+        )
+
+    def test_hardware_analyze_does_not_expose_internal_errors(self):
+        with patch(
+            "app.routes.hardware.analyze_hardware_dataframe",
+            side_effect=RuntimeError("postgres-secret-connection-detail"),
+        ):
+            response = self.client.post(
+                "/api/hardware/analyze",
+                files={
+                    "file": (
+                        "sensor.csv",
+                        b"Sensor,Value,Unit,Device\nCPU Temperature,80,C,CPU\n",
+                        "text/csv",
+                    )
+                },
+            )
+
+        self.assertEqual(response.status_code, 500)
+        self.assertNotIn("postgres-secret-connection-detail", response.text)
+        self.assertIn("X-Request-ID", response.headers)
+        self.assertIn("X-Request-ID", response.json()["detail"])
+
+    def test_hardware_analysis_uses_the_shared_authenticated_api(self):
+        self.client.headers.pop("Authorization", None)
+
+        response = self.client.post(
+            "/api/hardware/analyze",
+            files={
+                "file": (
+                    "sensor.csv",
+                    b"Sensor,Value,Unit,Device\nCPU Temperature,80,C,CPU\n",
+                    "text/csv",
+                )
+            },
+        )
+
+        self.assertEqual(response.status_code, 401)
+
+    def test_hardware_fixture_flows_through_orchestrator_to_history(self):
+        fixture_path = (
+            Path(__file__).resolve().parents[1]
+            / "test_data"
+            / "phase2_universal_csv_test.csv"
+        )
+        content = fixture_path.read_bytes()
+        response = self.client.post(
+            "/api/hardware/analyze",
+            files={
+                "file": (
+                    fixture_path.name,
+                    content,
+                    "text/csv",
+                )
+            },
+        )
+
+        self.assertEqual(response.status_code, 200, response.text)
+        payload = response.json()
+        context = payload["analysis_context"]
+        self.assertEqual(context["source"]["row_count"], 6)
+        self.assertEqual(context["source"]["column_count"], 4)
+        self.assertEqual(context["pipeline"]["ai_status"], "not_requested")
+        self.assertGreater(context["pipeline"]["evidence_reference_count"], 0)
+        self.assertEqual(
+            len(context["pipeline"]["analyzer_versions"]),
+            10,
+        )
+        stages = {
+            stage["id"]: stage["status"]
+            for stage in context["pipeline"]["stages"]
+        }
+        for stage in (
+            "dataset_classification",
+            "hardware_profile",
+            "telemetry",
+            "specialized_hardware_analysis",
+            "cross_domain_hardware_intelligence",
+            "hardware_reasoning",
+            "advanced_hardware_intelligence",
+        ):
+            self.assertEqual(stages[stage], "completed")
+        self.assertEqual(len(payload["telemetry"]["records"]), 6)
+
+        history_response = self.client.get(
+            f"/api/history/{payload['analysis_history_id']}"
+        )
+        self.assertEqual(history_response.status_code, 200)
+        saved = history_response.json()["result_data"]
+        self.assertEqual(saved["analysis_context"]["run_id"], context["run_id"])
+        self.assertEqual(saved["telemetry"]["records"], payload["telemetry"]["records"])
 
     def test_hardware_api_returns_and_saves_python_fallback_on_gemini_503(self):
         gemini_error = errors.APIError(
@@ -352,10 +478,10 @@ class AnalysisHistoryAPITests(unittest.TestCase):
             response.json()["custom_prompt_response"],
             custom_response,
         )
-        custom_prompt.assert_called_once_with(
-            analysis_result,
-            "Nên ưu tiên theo dõi điều gì?",
-        )
+        prompt_input, submitted_prompt = custom_prompt.call_args.args
+        self.assertEqual(submitted_prompt, "Nên ưu tiên theo dõi điều gì?")
+        self.assertEqual(prompt_input["title"], analysis_result["title"])
+        self.assertIn("hardware_reasoning", prompt_input)
         with Session(self.engine) as session:
             history = session.scalar(select(AnalysisHistory))
             self.assertIsNotNone(history)

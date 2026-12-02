@@ -5,10 +5,10 @@ import re
 from typing import Any
 
 import pandas as pd
-from google import genai
 from pydantic import BaseModel, Field
 
 from app.config import settings
+from app.services.ai_client import create_gemini_client
 from app.services.ai_audit_context import AIAuditContext
 
 
@@ -71,9 +71,7 @@ def get_client() -> Any:
                 "Vui lòng thêm biến môi trường hoặc file .env."
             )
 
-        client = genai.Client(
-            api_key=api_key,
-        )
+        client = create_gemini_client(api_key)
 
     return client
 

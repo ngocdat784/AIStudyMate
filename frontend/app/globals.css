@@ -1507,6 +1507,22 @@ button {
   line-height: 1.7;
 }
 
+.analysis-trace {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-top: 12px !important;
+  color: #777;
+  font-size: 11px !important;
+  line-height: 1.5 !important;
+  overflow-wrap: anywhere;
+}
+
+.analysis-trace a {
+  color: #315a46;
+  font-weight: 600;
+}
+
 .data-file {
   min-width: 220px;
   padding: 17px;

@@ -17,6 +17,12 @@ class Settings(BaseSettings):
 
     # Gemini
     GEMINI_API_KEY: str | None = None
+    GEMINI_REQUEST_TIMEOUT_MS: int = Field(
+        default=30_000,
+        ge=1_000,
+        le=120_000,
+        description="Maximum duration of one Gemini HTTP request in milliseconds.",
+    )
     GEMINI_INPUT_COST_PER_MILLION_TOKENS_USD: float | None = Field(
         default=None, ge=0
     )

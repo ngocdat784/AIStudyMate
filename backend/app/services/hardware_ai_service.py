@@ -9,10 +9,10 @@ import re
 from datetime import date, datetime
 from typing import Any, Literal
 
-from google import genai
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.config import settings
+from app.services.ai_client import create_gemini_client
 from app.services.ai_audit_context import AIAuditContext
 from app.services.gemini_retry import call_gemini_with_retry
 from app.services.hardware_standards import detect_hardware_standards
@@ -316,7 +316,7 @@ def get_client() -> Any:
                 "Vui lòng kiểm tra biến môi trường hoặc file .env."
             )
 
-        _client = genai.Client(api_key=api_key)
+        _client = create_gemini_client(api_key)
 
     return _client
 
@@ -331,9 +331,9 @@ def get_comparison_client() -> Any:
                 "GEMINI_API_KEY chưa được cấu hình. "
                 "Vui lòng kiểm tra biến môi trường hoặc file .env."
             )
-        _comparison_client = genai.Client(
-            api_key=api_key,
-            http_options={"timeout": COMPARISON_GEMINI_TIMEOUT_MS},
+        _comparison_client = create_gemini_client(
+            api_key,
+            timeout_ms=COMPARISON_GEMINI_TIMEOUT_MS,
         )
 
     return _comparison_client

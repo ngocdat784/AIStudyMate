@@ -193,6 +193,26 @@ systems. Live adapters, PLC commands, writes, and remote configuration remain
 disabled until a specific transport, authentication model, and deployment
 scope are selected and implemented.
 
+## M8: System Integration and Architecture Contract
+
+The authenticated `POST /api/hardware/analyze` response now includes an
+`analysis_context` validated against
+`schemas/hardware_analysis_context_schema.json`. It links a run ID and
+orchestrator version to the uploaded filename, SHA-256, byte size, detected
+format, available parser counts, executed analysis stages, analyzer versions,
+AI status, and evidence-reference count. The saved `AnalysisHistory` record
+uses the same source hash and orchestrator version; the API returns its
+`analysis_history_id` for lookup through `/api/history/{id}`. The existing
+frontend displays the run and shortened source hash and links to history.
+
+The upload endpoint continues to use the existing authentication/RBAC
+dependencies and request-ID middleware. Unexpected internal errors are logged
+server-side and returned without exposing exception details; clients can use
+the `X-Request-ID` header for support. Existing route-specific validation
+errors remain explicit. This is an additive contract for this hardware upload
+flow, not a claim that every legacy API has been migrated to one universal
+response envelope or that all database schemas have undergone migration.
+
 ## Hardware Intelligence Benchmark
 
 `backend/test_data/hardware_intelligence_benchmark.json` records the proposed
@@ -204,10 +224,39 @@ python -m pytest tests/test_hardware_benchmark_acceptance.py tests/test_speciali
 
 These regressions verify parsing, multi-topic classification, six sensor
 mappings and units, metadata, source evidence, telemetry schema validity, and
-analyzer versions. The current single CSV is a regression fixture only; it
-does not certify the proposed accuracy or hallucination targets. Additional
-labeled fixtures listed under `coverage_gaps` are required before reporting
-platform-wide benchmark scores.
+analyzer versions. Run the evaluator to produce a machine-readable QA report:
+
+```powershell
+python -m scripts.run_hardware_qa
+```
+
+It writes `backend/test_data/hardware_qa_report.json`; use `--output` or
+`--suite` to select other paths. Run the complete backend regression suite
+from `backend/` with `python -m pytest -q`; it includes unit, API, integration,
+security-hardening, and end-to-end TestClient scenarios.
+
+The current labeled corpus has one HWiNFO-like CSV baseline. Its observed
+ratios are regression measurements, not certified accuracy estimates. The
+coverage matrix marks the other requested source families as missing or
+partial; critical-fault detection and hallucination rate remain unmeasured
+until reviewed ground-truth fault cases and claim annotations are added.
+
+## M9: Quality Assurance and Comprehensive Testing
+
+`backend/app/services/hardware_qa_evaluator.py` compares each benchmark case
+with its expected parse shape, domain/categories, sensor mappings, units,
+source evidence, and schema validation. It reports numerator/denominator and
+observed rate overall and by dataset/hardware group. Failed case execution is
+kept in metric denominators instead of being silently dropped. Metrics without
+ground-truth labels report `not_measured`; the report always keeps proposed
+targets separate from certification status.
+
+The pytest suite covers service and analyzer behavior, parser formats,
+cross-module and API flows, RBAC/security checks, history/provenance, and
+frontend build-time validation. PostgreSQL-specific tests require an explicitly
+configured PostgreSQL test database; SQLite test runs do not establish live
+PostgreSQL schema compatibility. Load testing with representative concurrent
+users and broader multi-format AI-accuracy claims remain acceptance work.
 
 ## Updating
 

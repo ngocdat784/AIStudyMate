@@ -8,11 +8,12 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
-from app.config import get_database_url, settings, validate_security_settings
+from app.config import Settings, get_database_url, settings, validate_security_settings
 from app.database.base import Base
 from app.models.api_rate_limit import ApiRateLimitBucket
 from app.routes.hardware import _parse_hardware_content
 from app.services.api_rate_limit import rate_limit_dependency
+from app.services.ai_client import create_gemini_client
 from app.services.monitoring_auth import ensure_auth_configured
 
 
@@ -27,6 +28,7 @@ class SecurityHardeningTests(unittest.TestCase):
             "ALERT_AUTH_SECRET": settings.ALERT_AUTH_SECRET,
             "ALERT_BOOTSTRAP_TOKEN": settings.ALERT_BOOTSTRAP_TOKEN,
             "SECURITY_RATE_LIMITS_ENABLED": settings.SECURITY_RATE_LIMITS_ENABLED,
+            "GEMINI_REQUEST_TIMEOUT_MS": settings.GEMINI_REQUEST_TIMEOUT_MS,
         }
 
     def tearDown(self):
@@ -134,6 +136,35 @@ class SecurityHardeningTests(unittest.TestCase):
             ensure_auth_configured()
 
         self.assertEqual(raised.exception.status_code, 503)
+
+    def test_gemini_client_uses_bounded_default_request_timeout(self):
+        settings.GEMINI_REQUEST_TIMEOUT_MS = 45_000
+
+        with patch("app.services.ai_client.genai.Client") as client_factory:
+            create_gemini_client("test-api-key")
+
+        client_factory.assert_called_once_with(
+            api_key="test-api-key",
+            http_options={"timeout": 45_000},
+        )
+
+    def test_gemini_client_allows_shorter_timeout_for_specialized_calls(self):
+        settings.GEMINI_REQUEST_TIMEOUT_MS = 45_000
+
+        with patch("app.services.ai_client.genai.Client") as client_factory:
+            create_gemini_client("test-api-key", timeout_ms=15_000)
+
+        client_factory.assert_called_once_with(
+            api_key="test-api-key",
+            http_options={"timeout": 15_000},
+        )
+
+    def test_gemini_timeout_setting_rejects_unbounded_values(self):
+        with self.assertRaises(ValueError):
+            Settings(GEMINI_REQUEST_TIMEOUT_MS=0)
+
+        with self.assertRaises(ValueError):
+            Settings(GEMINI_REQUEST_TIMEOUT_MS=120_001)
 
     def test_parser_rejects_too_many_csv_columns(self):
         with patch("app.routes.hardware.MAX_HARDWARE_COLUMNS", 2):

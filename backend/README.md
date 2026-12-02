@@ -844,16 +844,16 @@ the local backend on port `8000`; the Docker backend on port `8001` shares the
 same database and source. Stop it with
 `docker compose -f compose.yaml -f compose.shared-backend.yaml stop backend`.
 
-GitHub Actions runs backend tests and Alembic offline SQL validation, frontend
-lint/build, and container builds on pull requests. A successful push to `main`
-publishes immutable SHA-tagged images to GitHub Container Registry (and
-updates `latest`). Configure registry access and an environment-specific
-deployment controller to roll those images out; this repository does not
-assume a particular cloud host or automatically SSH into production.
-For a controlled rollout, set `BACKEND_IMAGE` and `FRONTEND_IMAGE` to the same
-SHA tag, authenticate/pull from GHCR, validate the Compose configuration, then
-run `docker compose pull` followed by `docker compose up -d --no-build`.
-Monitor container health and `/api/ops/health` before directing traffic.
+GitHub Actions runs backend tests and Alembic migration checks, frontend
+lint/build, and container builds on pull requests. Successful pushes to `main`
+also publish SHA-tagged images and deploy to configured Railway/Vercel staging
+environments. Production deploys are requested by manually dispatching the CI
+workflow from `main` and require approval from the GitHub `production`
+environment. Configure the environment-scoped secrets and variables described
+in the [M11 deployment guide](../README.md#m11-railway-and-vercel-deployment).
+For Compose-based deployments, the GHCR images can still be selected with
+`BACKEND_IMAGE` and `FRONTEND_IMAGE`, then pulled with `docker compose pull`.
+Check container health and `/api/ops/health` after rollout.
 
 ### Release and rollback
 
@@ -882,6 +882,12 @@ that does not use this Compose dependency graph:
 ```powershell
 docker compose run --rm migrate
 ```
+
+Gemini requests use the shared `GEMINI_REQUEST_TIMEOUT_MS` setting
+(default `30000`, allowed range `1000`–`120000` milliseconds). The hardware
+comparison path retains its shorter 15-second timeout. Transient provider
+errors are retried up to three times, so the timeout applies per request
+attempt rather than defining a total end-to-end analysis deadline.
 
 ### Backup and restore scripts
 
@@ -913,6 +919,13 @@ python -m alembic current
 Run a documented application-data validation before considering the recovery
 successful.
 
+Local rehearsal evidence: the backup and restore scripts were exercised
+against an isolated PostgreSQL 18 container using synthetic sentinel data;
+the checksum/archive validation and restore-to-empty-database guard passed,
+and the restored sentinel matched. This does not verify a production backup,
+application migration state, backup encryption/retention, or a production
+recovery-time objective.
+
 ## 13H executive dashboard and UX
 
 The authenticated `/dashboard` page summarizes the latest saved analysis, its
@@ -939,7 +952,10 @@ request ID where available.
 - **13D:** Structured logs, health endpoints, PostgreSQL/job/integration/AI
   metrics are available, but external error tracking and centralized metrics
   alerting must be configured in the target operations platform.
-- **13F:** CI builds and publishes commit-tagged images; actual environment
-  provisioning, secret-manager integration, and automated rollout remain
-  deployment-platform responsibilities. Validate production migration
-  compatibility and run a restore drill before release.
+- **13F / M11:** CI has staging deploy, manually approved production deploy,
+  endpoint health checks, and scheduled public probes for Railway/Vercel.
+  Railway/Vercel projects, environment variables/secrets, production approval
+  rules, and managed PostgreSQL backup retention must still be configured in
+  their dashboards. No deployment was triggered from this workspace; verify
+  migration compatibility and perform a production-data restore drill before
+  considering the environment operationally accepted.

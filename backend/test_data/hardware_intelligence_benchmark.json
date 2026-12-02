@@ -33,6 +33,10 @@
       "operator": ">=",
       "threshold": 0.99
     },
+    "critical_issue_detection_accuracy": {
+      "operator": ">=",
+      "threshold": 0.95
+    },
     "unsupported_claim_rate": {
       "operator": "<=",
       "threshold": 0.02
@@ -43,6 +47,7 @@
       "case_id": "hwinfo-like-csv-six-sensors",
       "fixture": "phase2_universal_csv_test.csv",
       "format": "csv",
+      "groups": ["hwinfo_like_export", "multi_topic_hardware_telemetry"],
       "expected": {
         "row_count": 6,
         "column_count": 4,
@@ -130,19 +135,85 @@
       }
     }
   ],
+  "coverage_matrix": [
+    {
+      "family": "CPU specifications",
+      "status": "not_covered",
+      "ground_truth_cases": 0
+    },
+    {
+      "family": "GPU benchmarks",
+      "status": "not_covered",
+      "ground_truth_cases": 0
+    },
+    {
+      "family": "RAM datasheets",
+      "status": "not_covered",
+      "ground_truth_cases": 0
+    },
+    {
+      "family": "SSD SMART and NVMe Health",
+      "status": "not_covered",
+      "ground_truth_cases": 0
+    },
+    {
+      "family": "BIOS/UEFI logs",
+      "status": "not_covered",
+      "ground_truth_cases": 0
+    },
+    {
+      "family": "ACPI and SMBIOS",
+      "status": "not_covered",
+      "ground_truth_cases": 0
+    },
+    {
+      "family": "PCIe and USB device information",
+      "status": "not_covered",
+      "ground_truth_cases": 0
+    },
+    {
+      "family": "Redfish and IPMI telemetry",
+      "status": "not_covered",
+      "ground_truth_cases": 0
+    },
+    {
+      "family": "HWiNFO and AIDA64 exports",
+      "status": "partial",
+      "ground_truth_cases": 1,
+      "covered_variants": ["HWiNFO-like CSV"]
+    },
+    {
+      "family": "Linux hwmon and Windows WMI/CIM",
+      "status": "not_covered",
+      "ground_truth_cases": 0
+    },
+    {
+      "family": "Hardware error logs",
+      "status": "not_covered",
+      "ground_truth_cases": 0
+    },
+    {
+      "family": "Multi-device and multi-topic configuration",
+      "status": "partial",
+      "ground_truth_cases": 1,
+      "covered_variants": ["multi-topic sensor CSV, one host"]
+    }
+  ],
   "coverage_gaps": [
     "CPU specification documents",
     "GPU benchmark files",
     "RAM datasheets",
-    "SSD SMART reports",
+    "SSD SMART and NVMe Health reports",
     "BIOS/UEFI logs",
-    "AIDA64 reports",
+    "ACPI and SMBIOS files",
+    "PCIe and USB device information",
+    "Redfish and IPMI telemetry",
+    "AIDA64 exports",
     "LibreHardwareMonitor exports",
     "Linux hwmon exports",
     "Windows WMI/CIM exports",
-    "Redfish telemetry",
     "hardware error logs",
-    "multi-device configuration files"
+    "multi-device configuration files with multiple hosts/devices"
   ],
   "certification_note": "One labeled CSV is a regression baseline, not a statistically sufficient sample for validating the proposed accuracy or hallucination targets."
 }
