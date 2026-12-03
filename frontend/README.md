@@ -1,36 +1,44 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# HardwareAI frontend
 
-## Getting Started
+The frontend is a Next.js App Router application. The root route contains
+hardware analysis workflows; other routes cover dashboard, production,
+quality, monitoring, integration, history, and governed reports.
 
-First, run the development server:
+## Local development
 
-```bash
+Start the backend first if the UI needs live API data. Then, from `frontend/`:
+
+```powershell
+npm ci
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+By default, the Next.js `/api/*` rewrite targets `http://127.0.0.1:8000` in
+development. To target another backend, set server-side
+`BACKEND_INTERNAL_URL` before starting Next.js. Do not expose a private backend
+origin or credentials through a `NEXT_PUBLIC_*` setting.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Open `http://localhost:3000`. The public `/help` page contains the in-product
+quick start; technical and user manuals are indexed in [`../docs/`](../docs/).
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Validation
 
-## Learn More
+```powershell
+npm run lint
+npm run build
+```
 
-To learn more about Next.js, take a look at the following resources:
+These commands validate lint and production compilation/type checks; they do
+not replace authenticated browser end-to-end testing or a keyboard/screen
+reader audit.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Vercel
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+Configure the project root as `frontend`. Set `BACKEND_INTERNAL_URL` for each
+Vercel environment: production points at
+`https://aistudymate-production.up.railway.app`; previews should point at the
+separate Railway staging backend. The rewrite is server-side and keeps browser
+API calls same-origin.
 
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+See the [Railway/Vercel deployment guide](../README.md#m11-railway-and-vercel-deployment)
+for environment variables, CI gates, approval, health checks, and rollback.

@@ -19,6 +19,7 @@ from app.main import app
 from app.models import AnalysisHistory, HardwareAnalysisJob
 from app.models.monitoring import AlertUser, Plant, UserActionAudit
 from app.services import hardware_analysis_jobs
+from app.services.hardware_service import DEFAULT_HARDWARE_INVENTORY_PROMPT
 from app.services.hardware_analysis_jobs import (
     _claim_next_job,
     fail_hardware_analysis_job,
@@ -139,7 +140,7 @@ class HardwareAnalysisJobTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200, response.text)
         pack = response.json()
-        self.assertEqual(pack["knowledge_base_version"], "1.16.0")
+        self.assertEqual(pack["knowledge_base_version"], "1.18.0")
         self.assertTrue(pack["sources"])
         self.assertTrue(pack["license_review"]["sources"])
         self.assertIn(
@@ -407,6 +408,103 @@ class HardwareAnalysisJobTests(unittest.TestCase):
                 "completed",
             )
             self.assertIsNotNone(job.result_data["analysis_history_id"])
+
+    def test_processor_generates_default_ai_for_hardware_only_inventory(self):
+        submitted = self.client.post(
+            "/api/hardware/jobs",
+            files={
+                "file": (
+                    "hardware_inventory.csv",
+                    (
+                        b"Device Name,CPU Model,GPU Model,RAM Capacity GB,"
+                        b"Storage Capacity GB\n"
+                        b"Test workstation,Example CPU,Example GPU,16,512\n"
+                    ),
+                    "text/csv",
+                )
+            },
+            data={"custom_prompt": ""},
+        )
+        self.assertEqual(submitted.status_code, 202, submitted.text)
+        job_id = submitted.json()["id"]
+        with Session(self.engine) as db:
+            job = db.get(HardwareAnalysisJob, job_id)
+            assert job is not None
+            job.status = "running"
+            job.attempt_count = 1
+            db.commit()
+
+        session_factory = lambda: Session(self.engine)
+        with (
+            patch("app.routes.hardware.SessionLocal", session_factory),
+            patch(
+                "app.services.hardware_analysis_jobs.SessionLocal",
+                session_factory,
+            ),
+            patch(
+                "app.routes.hardware.generate_hardware_ai_response",
+                return_value={
+                    "ai_status": "available",
+                    "custom_prompt_used": DEFAULT_HARDWARE_INVENTORY_PROMPT,
+                    "custom_prompt_response": "Inventory được phân tích.",
+                },
+            ) as generate_ai,
+        ):
+            from app.routes.hardware import process_hardware_analysis_job
+
+            process_hardware_analysis_job(job_id)
+
+        with Session(self.engine) as db:
+            job = db.get(HardwareAnalysisJob, job_id)
+            assert job is not None
+            self.assertEqual(job.status, "succeeded")
+            self.assertEqual(job.result_data["ai_status"], "available")
+            self.assertEqual(
+                job.result_data["custom_prompt_response"],
+                "Inventory được phân tích.",
+            )
+        self.assertEqual(generate_ai.call_count, 1)
+        self.assertEqual(
+            generate_ai.call_args.args[1],
+            DEFAULT_HARDWARE_INVENTORY_PROMPT,
+        )
+
+    def test_sync_endpoint_generates_default_ai_for_hardware_only_inventory(self):
+        with patch(
+            "app.routes.hardware.generate_hardware_ai_response",
+            return_value={
+                "ai_status": "available",
+                "custom_prompt_used": DEFAULT_HARDWARE_INVENTORY_PROMPT,
+                "custom_prompt_response": "Inventory được phân tích.",
+            },
+        ) as generate_ai:
+            response = self.client.post(
+                "/api/hardware/analyze",
+                files={
+                    "file": (
+                        "hardware_inventory.csv",
+                        (
+                            b"Device Name,CPU Model,GPU Model,RAM Capacity GB,"
+                            b"Storage Capacity GB\n"
+                            b"Test workstation,Example CPU,Example GPU,16,512\n"
+                        ),
+                        "text/csv",
+                    )
+                },
+                data={"custom_prompt": ""},
+            )
+
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["ai_status"], "available")
+        self.assertEqual(
+            response.json()["custom_prompt_response"],
+            "Inventory được phân tích.",
+        )
+        self.assertEqual(generate_ai.call_count, 1)
+        self.assertEqual(
+            generate_ai.call_args.args[1],
+            DEFAULT_HARDWARE_INVENTORY_PROMPT,
+        )
 
     def test_plant_scope_is_saved_on_job_and_analysis_history(self):
         with Session(self.engine) as db:

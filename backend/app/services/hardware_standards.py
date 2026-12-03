@@ -754,24 +754,67 @@ def _detect_structural_signatures(
         add("SATA", sata_fields | sata_semantic_fields)
 
     sas_fields = {
-        "sas_address", "sas_wwn", "sas_worldwide_name", "sas_phy",
-        "sas_phy_identifier", "address", "phy", "link_rate",
-        "sas_link_rate", "negotiated_sas_link_rate",
-        "sas_expander", "sas_expander_id",
-        "storage_interface", "generation", "link_rate", "port_or_phy",
-        "device_id",
+        "sas_address",
+        "sas_wwn",
+        "sas_worldwide_name",
+        "sas_phy",
+        "sas_phy_identifier",
+        "sas_link_rate",
+        "negotiated_sas_link_rate",
+        "sas_expander",
+        "sas_expander_id",
+        "sas_port",
     }
     sas_semantic_fields = fields_for_prefix("attributes.sas.")
+    storage_interface_headers = {
+        header
+        for target, source_headers in targets_by_header.items()
+        if target in {
+            "attributes.storage.interface",
+            "attributes.storage_interface",
+            "attributes.storage.type",
+        }
+        for header in source_headers
+    } | {"storage_interface", "storage_type"}
+    sas_interface_values = {
+        raw_value
+        for header in storage_interface_headers
+        for raw_value in raw_values_by_header.get(header, [])
+        if re.search(r"\b(?:sas|serial attached scsi)\b", raw_value, re.I)
+    }
+    sas_context_values = {
+        str(value)
+        for value in context
+        if re.search(r"\b(?:sas|serial attached scsi)\b", str(value), re.I)
+    }
+    generic_sas_signature = (
+        bool(sas_context_values)
+        and len(headers & {"address", "phy", "link_rate", "port_or_phy"}) >= 2
+    )
     if (
-        (headers & sas_fields and len(headers & {"address", "phy", "link_rate", "port_or_phy", "storage_interface", "generation", "device_id"}) >= 2)
+        headers & sas_fields
         or sas_semantic_fields
+        or sas_interface_values
+        or generic_sas_signature
     ):
-        add("SAS", sas_fields | sas_semantic_fields)
+        add(
+            "SAS",
+            sas_fields | sas_semantic_fields | (
+                headers & storage_interface_headers
+                if sas_interface_values
+                else set()
+            ) | (
+                headers & {"address", "phy", "link_rate", "port_or_phy"}
+                if generic_sas_signature
+                else set()
+            ),
+            matched_values=sas_interface_values | sas_context_values,
+        )
 
     nvme_fields = {
         "nvme_controller_id", "nvme_namespace_id", "nvme_nqn",
         "nvme_qualified_name", "nvme_firmware_revision", "nvme_firmware",
-        "nvme_version", "nvme_model", "nvme_serial_number",
+        "nvme_model", "nvme_serial_number",
         "nvme_capacity", "nvme_smart_log",
     }
     nvme_semantic_fields = fields_for_prefix("attributes.nvme.")
@@ -785,9 +828,24 @@ def _detect_structural_signatures(
     nvme_semantic_fields = {
         field for field in nvme_semantic_fields
         if field not in fields_for_prefix("attributes.nvme.mi.")
+        and field not in fields_for_prefix("attributes.nvme.version")
     }
-    if headers & nvme_fields or nvme_semantic_fields:
-        add("NVME", nvme_fields | nvme_semantic_fields)
+    nvme_interface_values = {
+        raw_value
+        for header in storage_interface_headers
+        for raw_value in raw_values_by_header.get(header, [])
+        if re.search(r"\bnvme\b", raw_value, re.I)
+    }
+    if headers & nvme_fields or nvme_semantic_fields or nvme_interface_values:
+        add(
+            "NVME",
+            nvme_fields | nvme_semantic_fields | (
+                headers & storage_interface_headers
+                if nvme_interface_values
+                else set()
+            ),
+            matched_values=nvme_interface_values,
+        )
 
     nvme_mi_fields = {
         "nvme_mi_version", "nvme_mi_endpoint", "nvme_mi_transport",

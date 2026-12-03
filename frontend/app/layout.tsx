@@ -4,9 +4,9 @@ import AuthNavigation from "./auth-navigation";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "HardwareAI — Phân tích dữ liệu sản xuất",
+  title: "HardwareAI — Hardware & Production Intelligence",
   description:
-    "Phân tích KPI, chất lượng dữ liệu và xu hướng sản xuất với HardwareAI.",
+    "Phân tích phần cứng, KPI sản xuất, chất lượng dữ liệu và xu hướng với HardwareAI.",
 };
 
 export default function RootLayout({

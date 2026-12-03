@@ -1,5 +1,5 @@
 {
-  "version": "1.7.0",
+  "version": "1.9.0",
   "fields": {
     "Date": ["date", "production date", "work date", "inspection date", "manufacturing date", "ngày", "ngày sản xuất", "ngày kiểm tra"],
     "Product": ["product", "product name", "product code", "sản phẩm"],
@@ -18,18 +18,19 @@
     "attributes.motherboard_manufacturer": ["baseboard manufacturer", "motherboard manufacturer", "board manufacturer"],
     "attributes.motherboard_model": ["baseboard product", "motherboard model", "board product"],
     "attributes.bios_vendor": ["bios vendor", "bios manufacturer", "firmware vendor"],
-    "attributes.bios_version": ["bios version", "smbios version"],
+    "attributes.bios_version": ["bios version"],
+    "attributes.smbios_version": ["smbios version"],
     "attributes.firmware_version": ["firmware version", "uefi version", "uefi firmware version", "firmware revision", "firmware build", "fw build"],
     "attributes.secure_boot": ["secure boot", "secure_boot_state"],
     "attributes.cpu_model": ["cpu model", "processor", "processor name", "processor model", "cpu name"],
     "attributes.cpu_core_count": ["cpu cores", "core count", "cores", "number of cores", "processor cores", "Physical Cores"],
-    "attributes.cpu_temperature": ["cpu temperature", "processor temperature", "cpu temp", "package temperature"],
+    "attributes.cpu_temperature": ["cpu temperature", "processor temperature", "cpu temp", "package temperature", "cpu temperature c"],
     "attributes.gpu_model": ["gpu model", "graphics processor", "video controller", "graphics card"],
-    "attributes.gpu_temperature": ["gpu temperature", "gpu temp"],
+    "attributes.gpu_temperature": ["gpu temperature", "gpu temp", "gpu temperature c"],
     "attributes.memory_total": ["total memory", "installed memory", "physical memory", "ram size"],
-    "attributes.memory_type": ["memory type", "Memory Type", "RAM Type", "DRAM Type", "memory technology"],
+    "attributes.memory_type": ["memory type", "Memory Type", "DRAM Type", "memory technology"],
     "attributes.storage_model": ["storage model", "disk model", "drive model", "device model", "SATA device model"],
-    "attributes.storage_capacity": ["storage capacity", "disk capacity", "drive capacity", "disk size"],
+    "attributes.storage_capacity": ["storage capacity", "disk capacity", "drive capacity", "disk size", "Storage Capacity GB", "Capacity GB"],
     "attributes.storage.smart_attributes": ["SMART attributes", "SMART attribute table", "SMART data", "SMART log attributes"],
     "attributes.storage.power_on_hours": ["power on hours", "power-on hours", "power on hour count", "POH"],
     "attributes.storage.power_cycles": ["power cycles", "power cycle count", "power cycle counter"],
@@ -95,7 +96,7 @@
     "attributes.power_thermal.gpu_power_connector": ["GPU power connector", "12V-2x6", "12VHPWR"],
     "attributes.sensor_name": ["sensor name", "sensor", "sensor label"],
     "attributes.sensor_value": ["sensor value", "sensor reading", "reading value", "current reading", "reading"],
-    "attributes.device_status": ["device status", "hardware status", "health status"],
+    "attributes.device_status": ["device status", "hardware status", "health status", "Firmware Status"],
     "attributes.pci_vendor_id": ["pci vendor id", "pci vendor"],
     "attributes.pci_device_id": ["pci device id", "pci device"],
     "attributes.pci.bdf": ["PCI BDF", "PCI address", "Bus Device Function"],
@@ -104,7 +105,7 @@
     "attributes.pci.subsystem_device_id": ["PCI subsystem device ID", "Subsystem device ID"],
     "attributes.pcie.generation": ["PCIe generation", "PCI Express generation", "Current Generation"],
     "attributes.pcie.link_speed": ["PCIe link speed", "Negotiated PCIe link speed"],
-    "attributes.pcie.lane_width": ["PCIe lane width", "PCIe link width"],
+    "attributes.pcie.lane_width": ["PCIe lane width", "PCIe link width", "PCIe Lanes", "PCIe Lane Count"],
     "attributes.pcie.max_lane_width": ["Max Lane Width", "Maximum Lane Width"],
     "attributes.pcie.negotiated_lane_width": ["Negotiated Lane Width", "Negotiated PCIe Link Width"],
     "attributes.nvme.namespace_count_reported": ["Namespace Count Reported", "Reported Namespace Count"],
@@ -194,7 +195,7 @@
     "attributes.sensor.reading_unit": ["reading units"],
     "attributes.sensor.health": ["status health"],
     "attributes.sensor.state": ["status state"],
-    "attributes.sensor.timestamp": ["timestamp", "collected at"],
+    "attributes.sensor.timestamp": ["timestamp", "collected at", "Telemetry Timestamp"],
     "attributes.ipmi.sensor_number": ["sensor number"],
     "attributes.ipmi.lower_critical": ["lower critical"],
     "attributes.ipmi.upper_critical": ["upper critical"],
@@ -213,14 +214,14 @@
     ,"attributes.cpu.cache_l2": ["Cache L2", "L2 Cache"]
     ,"attributes.cpu.cache_l3": ["Cache L3", "L3 Cache", "LLC"]
     ,"attributes.cpu.instruction_set": ["Instruction Set", "ISA", "Supported ISA"]
-    ,"attributes.cpu.base_frequency": ["Base Frequency", "Base Clock", "Nominal Frequency"]
-    ,"attributes.cpu.boost_frequency": ["Boost Frequency", "Turbo Frequency", "Max Turbo Frequency"]
-    ,"attributes.cpu.tdp": ["TDP", "Thermal Design Power"]
+    ,"attributes.cpu.base_frequency": ["Base Frequency", "Base Clock", "Nominal Frequency", "CPU Base GHz", "CPU Base Clock MHz", "CPU Base Frequency"]
+    ,"attributes.cpu.boost_frequency": ["Boost Frequency", "Turbo Frequency", "Max Turbo Frequency", "CPU Max GHz", "CPU Max Clock MHz", "CPU Max Frequency", "CPU Boost GHz"]
+    ,"attributes.cpu.tdp": ["TDP", "Thermal Design Power", "CPU TDP W", "CPU TDP"]
     ,"attributes.cpu.package_power": ["Package Power", "CPU Package Power", "Processor Power"]
     ,"attributes.cpu.thermal_limit": ["Thermal Limit", "TJMax", "T Junction Max", "Temperature Limit"]
     ,"attributes.cpu.numa_nodes": ["NUMA Nodes", "NUMA Node Count"]
     ,"attributes.cpu.virtualization": ["Virtualization", "VT-x/AMD-V", "Hardware Virtualization"]
-    ,"attributes.cpu.cpuid.vendor": ["CPUID Vendor", "CPU Vendor"]
+    ,"attributes.cpu.cpuid.vendor": ["CPUID Vendor", "CPU Vendor", "CPU Manufacturer"]
     ,"attributes.cpu.cpuid.family": ["CPUID Family", "CPU Family"]
     ,"attributes.cpu.cpuid.model": ["CPUID Model", "CPU Model Signature"]
     ,"attributes.cpu.cpuid.stepping": ["CPUID Stepping", "CPU Stepping"]
@@ -255,6 +256,13 @@
     ,"attributes.gpu.displayport.lanes": ["DisplayPort Lanes", "DP Lane Count"]
     ,"attributes.gpu.hdmi.version": ["HDMI Version"]
     ,"attributes.memory_capacity": ["Memory Capacity", "Module Capacity", "Capacity"]
+    ,"attributes.memory.system_capacity": ["RAM Capacity", "RAM Capacity GB", "System Memory Capacity", "Installed RAM Capacity"]
+    ,"attributes.memory.system_type": ["RAM Type", "System Memory Type", "System RAM Type"]
+    ,"attributes.memory.system_speed": ["RAM Speed", "RAM Speed MT/s", "System Memory Speed", "System RAM Speed"]
+    ,"attributes.memory.vram_capacity": ["GPU Memory GB", "GPU VRAM GB"]
+    ,"attributes.memory.vram_type": ["VRAM Type", "GPU Memory Type", "Video Memory Type"]
+    ,"attributes.power_thermal.memory_temperature": ["Memory Temperature", "Memory Temperature C", "RAM Temperature", "RAM Temperature C"]
+    ,"attributes.power_thermal.storage_temperature": ["Storage Temperature", "Storage Temperature C", "SSD Temperature", "Drive Temperature", "Disk Temperature", "Disk Temperature C"]
     ,"attributes.memory.module_count": ["Module Count", "DIMM Count", "Memory Module Count"]
     ,"attributes.memory.data_rate": ["Data Rate", "Data Rate MT/s", "Transfer Rate", "Rated Speed"]
     ,"attributes.memory.frequency": ["Frequency", "Memory Frequency", "Base Frequency MHz", "Clock Frequency"]
@@ -263,7 +271,7 @@
     ,"attributes.memory.voltage": ["Voltage", "Memory Voltage", "DRAM Voltage", "VDD"]
     ,"attributes.memory.rank": ["Rank", "Memory Rank", "Rank Count"]
     ,"attributes.memory.channel": ["Channel", "Memory Channel", "Channel Count"]
-    ,"attributes.memory.ecc": ["ECC", "ECC Enabled", "Error Correction"]
+    ,"attributes.memory.ecc": ["ECC", "ECC Enabled", "Error Correction", "RAM ECC"]
     ,"attributes.memory.registered": ["Registered", "RDIMM", "Registered DIMM"]
     ,"attributes.memory.unbuffered": ["Unbuffered", "UDIMM", "Unbuffered DIMM"]
     ,"attributes.memory.spd_profile": ["SPD Profile", "SPD", "Serial Presence Detect"]
@@ -283,5 +291,18 @@
     ,"attributes.telemetry.scope_name": ["Scope Name", "Instrumentation Scope", "Instrumentation Scope Name"]
     ,"attributes.telemetry.scope_version": ["Scope Version", "Instrumentation Scope Version"]
     ,"attributes.telemetry.schema_url": ["Schema URL", "Semantic Convention Schema URL"]
+    ,"attributes.cpu.socket": ["CPU Socket", "Processor Socket"]
+    ,"attributes.gpu.vendor": ["GPU Vendor", "GPU Manufacturer"]
+    ,"attributes.gpu.driver_version": ["GPU Driver Version", "Graphics Driver Version"]
+    ,"attributes.storage.type": ["Storage Type", "Drive Type"]
+    ,"attributes.storage.interface": ["Storage Interface", "Storage Protocol", "Drive Interface"]
+    ,"attributes.storage.health_percent": ["SMART Health Percent", "Storage Health Percent", "Drive Health Percent"]
+    ,"attributes.firmware.release_date": ["BIOS Release Date", "Firmware Release Date"]
+    ,"attributes.firmware.uefi_enabled": ["UEFI Enabled", "UEFI Support"]
+    ,"attributes.nvme.critical_warning": ["NVMe Critical Warning", "NVMe Critical Warning Flags"]
+    ,"attributes.memory.dimm_slots_used": ["DIMM Slots Used", "Memory Slots Used"]
+    ,"attributes.memory.dimm_slots_total": ["DIMM Slots Total", "Total DIMM Slots"]
+    ,"attributes.memory.spd_part_number": ["SPD Part Number", "Memory Part Number"]
+    ,"attributes.system_uuid": ["System UUID"]
   }
 }

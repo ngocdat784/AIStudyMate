@@ -1283,6 +1283,139 @@ class HardwareWorkbookAnalysisTests(unittest.TestCase):
         )
         self.assertEqual(summary_sheet["role"], "test_summary")
 
+    def test_inventory_workbook_exposes_mapped_evidence_and_status_findings(self):
+        workbook = Workbook()
+        worksheet = workbook.active
+        worksheet.title = "hardware_inventory"
+        worksheet.append([
+            "Asset ID", "Device Name", "CPU Model", "GPU Model",
+            "CPU Cores", "CPU Threads", "GPU VRAM GB", "RAM Type",
+            "RAM Capacity GB", "BIOS Version", "SMBIOS Version",
+            "Storage Interface", "NVMe Version", "SMART Health Percent",
+            "Firmware Status", "NVMe Critical Warning", "Disk Temperature C",
+        ])
+        for index, (firmware_status, warning, cores, threads) in enumerate(
+            [
+                ("Current", 0, 32, 64),
+                ("Current", 0, 32, 64),
+                ("Update Available", 0, 24, 32),
+                ("Warning", 1, 12, 24),
+                ("Current", 0, 16, 24),
+            ],
+            start=1,
+        ):
+            worksheet.append([
+                f"HW-{index:03}",
+                f"node-{index}",
+                f"CPU Model {index}",
+                f"GPU Model {index}",
+                cores,
+                threads,
+                16 + index,
+                "DDR5",
+                256,
+                "2.4.1",
+                "3.6",
+                "PCIe 4.0 x4",
+                "2.0",
+                100 - index,
+                firmware_status,
+                warning,
+                50 + index,
+            ])
+        output = io.BytesIO()
+        workbook.save(output)
+
+        result = analyze_hardware_workbook(
+            "inventory.xlsx",
+            output.getvalue(),
+        )
+
+        assert result is not None
+        mapping = result["hardware_profile"]["column_mapping"]
+        self.assertEqual(mapping["BIOS Version"], "attributes.bios_version")
+        self.assertEqual(mapping["SMBIOS Version"], "attributes.smbios_version")
+        self.assertEqual(
+            mapping["RAM Capacity GB"],
+            "attributes.memory.system_capacity",
+        )
+        self.assertEqual(
+            mapping["GPU VRAM GB"],
+            "attributes.memory.vram_capacity",
+        )
+        self.assertNotIn(
+            "SAS",
+            result["hardware_standards"]["detected_ids"],
+        )
+        self.assertIn(
+            "NVME",
+            result["hardware_standards"]["detected_ids"],
+        )
+        self.assertIn(
+            "NVME_BASE",
+            result["hardware_standards"]["detected_ids"],
+        )
+        nvme_standard = next(
+            item
+            for item in result["hardware_standards"]["detected_standards"]
+            if item["id"] == "NVME"
+        )
+        self.assertTrue(any(
+            "NVMe Critical Warning" in item["matched_fields"]
+            for item in nvme_standard["evidence"]
+        ))
+        self.assertFalse(any(
+            "NVMe Version" in item["matched_fields"]
+            for item in nvme_standard["evidence"]
+        ))
+
+        evidence = result["evidence"]
+        evidence_ids = {item["evidence_id"] for item in evidence}
+        self.assertTrue(evidence_ids)
+        cpu_analysis = next(
+            sheet["analysis"]
+            for sheet in result["specialized_hardware_analysis"]["sheets"]
+            if sheet["sheet_name"] == "hardware_inventory"
+        )
+        cpu = next(
+            item
+            for item in cpu_analysis["analyzers"]
+            if item["analyzer_id"] == "cpu"
+        )
+        self.assertEqual(cpu["metrics"]["cpu_model"]["observation_count"], 5)
+        self.assertFalse(any(
+            item["id"] == "cpu_threads_below_cores"
+            for item in cpu["findings"]
+        ))
+        self.assertTrue(
+            all(
+                item["evidence_id"] in evidence_ids
+                for item in cpu["evidence"]
+            )
+        )
+        findings = result["hardware_findings"]
+        warning = next(
+            item
+            for item in findings
+            if item.get("type") == "device_health_status"
+        )
+        self.assertEqual(warning["device_id"], "HW-004")
+        self.assertTrue(set(warning["evidence_ids"]) <= evidence_ids)
+        self.assertTrue(any(
+            item.get("id") == "nvme_critical_warning_reported"
+            for item in findings
+        ))
+        self.assertTrue(any(
+            item.get("id") == "firmware_update_available"
+            for item in findings
+        ))
+        self.assertTrue(result["recommendations"])
+        health_score = result["advanced_hardware_intelligence"][
+            "hardware_health_score"
+        ]
+        self.assertEqual(health_score["status"], "available")
+        self.assertEqual(len(health_score["devices"]), 5)
+
 
 if __name__ == "__main__":
     unittest.main()

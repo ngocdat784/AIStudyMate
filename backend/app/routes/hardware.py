@@ -62,10 +62,11 @@ from app.services.hardware_ai_service import (
     analyze_hardware_trends_with_ai,
 )
 from app.services.hardware_service import (
+    DEFAULT_HARDWARE_INVENTORY_PROMPT,
     analyze_hardware_dataframe,
     compare_hardware_models,
     find_column,
-    generate_custom_hardware_response,
+    generate_hardware_ai_response,
 )
 from app.services.hardware_comparison_service import (
     ComparisonDimension,
@@ -816,6 +817,24 @@ def _upload_sha256(file: UploadFile) -> str:
     return digest.hexdigest()
 
 
+def _is_hardware_only_analysis(result: dict[str, Any]) -> bool:
+    classification = result.get("dataset_classification")
+    if not isinstance(classification, dict):
+        return False
+    analyses = classification.get("analyses")
+    production = (
+        analyses.get("production")
+        if isinstance(analyses, dict)
+        else None
+    )
+    return (
+        classification.get("domain") == "hardware"
+        and isinstance(production, dict)
+        and not production.get("ready")
+        and result.get("analysis_type") != "hardware_standards_test_suite"
+    )
+
+
 @router.post(
     "/analyze",
     dependencies=[
@@ -876,21 +895,21 @@ async def analyze_hardware(
                 query=custom_prompt.strip() or None,
             )
         if custom_prompt.strip():
-            try:
-                response["custom_prompt_response"] = (
-                    generate_custom_hardware_response(
-                        dict(response),
-                        custom_prompt,
-                    )
+            response.update(
+                await run_in_threadpool(
+                    generate_hardware_ai_response,
+                    dict(response),
+                    custom_prompt,
                 )
-            except Exception:
-                logger.exception(
-                    "Hardware custom prompt response failed"
+            )
+        elif _is_hardware_only_analysis(response):
+            response.update(
+                await run_in_threadpool(
+                    generate_hardware_ai_response,
+                    dict(response),
+                    DEFAULT_HARDWARE_INVENTORY_PROMPT,
                 )
-                response["custom_prompt_error"] = (
-                    "Không thể tạo phản hồi theo prompt riêng. "
-                    "Kết quả phân tích chính vẫn được giữ nguyên."
-                )
+            )
         universal_intelligence = None
         try:
             universal_intelligence = await run_in_threadpool(
@@ -1198,28 +1217,21 @@ def process_hardware_analysis_job(job_id: str) -> None:
                 response,
                 query=custom_prompt.strip() or None,
             )
-        if custom_prompt:
+        if custom_prompt or _is_hardware_only_analysis(response):
             update_hardware_analysis_job_stage(
                 job_id,
                 stage="generating_ai_explanation",
                 progress=75,
             )
-            try:
-                response["custom_prompt_response"] = (
-                    generate_custom_hardware_response(
-                        dict(response),
-                        custom_prompt,
-                    )
+            prompt = (
+                custom_prompt or DEFAULT_HARDWARE_INVENTORY_PROMPT
+            )
+            response.update(
+                generate_hardware_ai_response(
+                    dict(response),
+                    prompt,
                 )
-            except Exception:
-                logger.exception(
-                    "Hardware custom prompt response failed: job_id=%s",
-                    job_id,
-                )
-                response["custom_prompt_error"] = (
-                    "Không thể tạo phản hồi theo prompt riêng. "
-                    "Kết quả phân tích chính vẫn được giữ nguyên."
-                )
+            )
 
         with SessionLocal() as db:
             job = db.scalar(
@@ -1499,6 +1511,232 @@ def export_hardware_report(
     )
 
 
+async def _is_hardware_multi_file_request(
+    upload_results: list[dict[str, Any]],
+) -> bool:
+    has_hardware_data = False
+    for item in upload_results:
+        dataframe = item.get("dataframe")
+        if not isinstance(dataframe, pd.DataFrame):
+            continue
+
+        classification = classify_analysis_dataset(dataframe)
+        item["classification"] = classification
+        analysis_readiness = classification.get("analyses", {})
+        production_readiness = analysis_readiness.get("production", {})
+        if (
+            classification.get("domain") == "hardware"
+            and not production_readiness.get("ready", False)
+        ):
+            has_hardware_data = True
+
+    if has_hardware_data:
+        return True
+
+    for item in upload_results:
+        filename = str(item.get("filename") or "")
+        content = item.get("content")
+        if not filename.casefold().endswith(".xlsx") or not content:
+            continue
+
+        workbook_analysis = await run_in_threadpool(
+            analyze_hardware_workbook,
+            filename,
+            content,
+        )
+        if (
+            workbook_analysis is not None
+            and workbook_analysis.get("analysis_type")
+            == "hardware_standards_test_suite"
+        ):
+            item["workbook_analysis"] = workbook_analysis
+            return True
+
+    return False
+
+
+def _hardware_multi_file_metrics(
+    analysis: dict[str, Any],
+    parsed_row_count: int,
+) -> dict[str, Any]:
+    analysis_type = analysis.get("analysis_type")
+    hardware_profile = analysis.get("hardware_profile") or {}
+    hardware_workbook_analysis = (
+        analysis.get("hardware_workbook_analysis") or {}
+    )
+    suite = hardware_workbook_analysis.get("test_suite") or {}
+    accuracy = suite.get("accuracy") or {}
+    score = suite.get("score") or {}
+    standards = analysis.get("hardware_standards") or {}
+    classification = analysis.get("dataset_classification") or {}
+    domains = classification.get("domains") or []
+    detected_ids = standards.get("detected_ids") or []
+
+    row_count = hardware_profile.get("row_count")
+    if not isinstance(row_count, int) or row_count < 0:
+        row_count = (
+            0
+            if analysis_type == "hardware_standards_test_suite"
+            else parsed_row_count
+        )
+
+    return {
+        "hardware_records": (
+            0 if analysis_type == "hardware_standards_test_suite" else row_count
+        ),
+        "test_cases_executed": suite.get("executed_count", 0),
+        "test_cases_correct": accuracy.get("correct_cases", 0),
+        "test_cases_evaluated": accuracy.get("evaluated_cases", 0),
+        "test_suite_score_percentage": score.get("percentage"),
+        "detected_standards": detected_ids,
+        "hardware_domains": domains,
+    }
+
+
+async def _analyze_hardware_multi_files(
+    upload_results: list[dict[str, Any]],
+) -> dict[str, Any]:
+    file_analyses: list[dict[str, Any]] = []
+    hardware_records_analyzed = 0
+    test_cases_executed = 0
+
+    for item in upload_results:
+        filename = str(item.get("filename") or "File không tên")
+        dataframe = item.get("dataframe")
+        error = item.get("error")
+        if error is not None or not isinstance(dataframe, pd.DataFrame):
+            file_analyses.append(
+                {
+                    "filename": filename,
+                    "status": "failed",
+                    "row_count": 0,
+                    "analysis_type": None,
+                    "summary": "",
+                    "metrics": {},
+                    "error": str(error or "Không có dữ liệu để phân tích."),
+                }
+            )
+            continue
+
+        classification = item.get("classification") or {}
+        workbook_analysis = item.get("workbook_analysis")
+        try:
+            if (
+                workbook_analysis is None
+                and filename.casefold().endswith(".xlsx")
+                and item.get("content")
+            ):
+                workbook_analysis = await run_in_threadpool(
+                    analyze_hardware_workbook,
+                    filename,
+                    item["content"],
+                )
+
+            is_hardware_data = classification.get("domain") == "hardware"
+            is_test_suite = (
+                workbook_analysis is not None
+                and workbook_analysis.get("analysis_type")
+                == "hardware_standards_test_suite"
+            )
+            if not is_hardware_data and not is_test_suite:
+                file_analyses.append(
+                    {
+                        "filename": filename,
+                        "status": "incompatible",
+                        "row_count": len(dataframe.index),
+                        "analysis_type": None,
+                        "summary": "",
+                        "metrics": {},
+                        "error": (
+                            "File không thuộc miền dữ liệu phần cứng hoặc bộ ca "
+                            "kiểm thử HardwareAI nên không được ghép vào báo cáo này."
+                        ),
+                    }
+                )
+                continue
+
+            analysis = workbook_analysis
+            if analysis is None:
+                analysis = await run_in_threadpool(
+                    analyze_hardware_dataframe,
+                    dataframe,
+                )
+            if analysis is None:
+                raise ValueError("Không tạo được kết quả phân tích phần cứng.")
+        except (KeyError, OSError, TypeError, ValueError) as analysis_error:
+            logger.exception(
+                "Could not analyze uploaded hardware file %r",
+                filename,
+            )
+            file_analyses.append(
+                {
+                    "filename": filename,
+                    "status": "failed",
+                    "row_count": len(dataframe.index),
+                    "analysis_type": None,
+                    "summary": "",
+                    "metrics": {},
+                    "error": f"Không thể phân tích file: {analysis_error}",
+                }
+            )
+            continue
+
+        metrics = _hardware_multi_file_metrics(
+            analysis,
+            len(dataframe.index),
+        )
+        hardware_records_analyzed += metrics["hardware_records"]
+        test_cases_executed += metrics["test_cases_executed"]
+        file_analyses.append(
+            {
+                "filename": filename,
+                "status": "analyzed",
+                "row_count": len(dataframe.index),
+                "analysis_type": analysis.get("analysis_type"),
+                "summary": str(analysis.get("summary") or ""),
+                "metrics": metrics,
+                "warnings": analysis.get("warnings") or [],
+                "analysis": jsonable_encoder(analysis),
+            }
+        )
+
+    files_analyzed = sum(
+        item["status"] == "analyzed" for item in file_analyses
+    )
+    files_failed = sum(item["status"] == "failed" for item in file_analyses)
+    files_incompatible = sum(
+        item["status"] == "incompatible" for item in file_analyses
+    )
+    if files_analyzed == 0:
+        status_value = "failed"
+    elif files_failed or files_incompatible:
+        status_value = "completed_with_warnings"
+    else:
+        status_value = "completed"
+
+    return {
+        "analysis_type": "hardware_multi_file",
+        "status": status_value,
+        "summary": (
+            f"Đã phân tích {files_analyzed}/{len(upload_results)} file theo "
+            "đúng miền dữ liệu."
+        ),
+        "merge_note": (
+            "Inventory phần cứng và workbook bộ ca kiểm thử có cấu trúc khác "
+            "nhau nên không nối dòng; kết quả được tổng hợp ở cấp báo cáo "
+            "riêng theo từng file."
+        ),
+        "files_processed": len(upload_results),
+        "files_analyzed": files_analyzed,
+        "files_failed": files_failed,
+        "files_incompatible": files_incompatible,
+        "hardware_records_analyzed": hardware_records_analyzed,
+        "test_cases_executed": test_cases_executed,
+        "dataset_id": None,
+        "file_analyses": file_analyses,
+    }
+
+
 @router.post(
     "/analyze-multiple",
     dependencies=[
@@ -1525,7 +1763,7 @@ async def analyze_hardware_multiple(
     db: Session = Depends(get_db),
     user: AlertUser = Depends(get_current_user),
 ):
-    """Normalize, validate, and merge uploaded hardware files."""
+    """Analyze multiple uploads using the matching dataset workflow."""
     if len(files) < 2:
         raise HTTPException(
             status_code=400,
@@ -1602,8 +1840,12 @@ async def analyze_hardware_multiple(
                 {
                     "filename": filename,
                     "dataframe": dataframe,
+                    "content": content,
                 }
             )
+
+    if await _is_hardware_multi_file_request(upload_results):
+        return await _analyze_hardware_multi_files(upload_results)
 
     result = normalize_hardware_files(upload_results)
     merged = merge_normalized_hardware_files(result)
@@ -1647,6 +1889,7 @@ async def analyze_hardware_multiple(
         )
 
     return {
+        "analysis_type": "manufacturing_multi_file",
         **result.report,
         **merged.report,
         "file_count": len(result.files),

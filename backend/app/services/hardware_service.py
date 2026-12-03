@@ -101,6 +101,13 @@ AI_UNAVAILABLE_MESSAGE = (
     "Dịch vụ AI hiện tạm thời không khả dụng. "
     "Các chỉ số được tính bằng Python vẫn có thể sử dụng."
 )
+DEFAULT_HARDWARE_INVENTORY_PROMPT = (
+    "Phân tích inventory phần cứng này bằng tiếng Việt: tóm tắt các nhóm "
+    "thiết bị và cấu hình đáng chú ý; nêu thiếu sót hoặc dấu hiệu cần kiểm "
+    "tra; chỉ kết luận tương thích, bất thường hay rủi ro khi dữ liệu có "
+    "bằng chứng. Trích dẫn evidence_id có sẵn, nêu giới hạn dữ liệu và "
+    "không suy đoán nguyên nhân."
+)
 
 
 def is_temporary_ai_error(exc: Exception) -> bool:
@@ -231,6 +238,27 @@ def build_fallback_deep_analysis() -> dict[str, Any]:
         "risk_areas": [],
         "recommended_actions": [],
         "ai_status": "temporarily_unavailable",
+    }
+
+
+def build_not_requested_deep_analysis() -> dict[str, Any]:
+    not_requested_section = {
+        "summary": (
+            "Phân tích AI sản xuất không được yêu cầu cho dữ liệu phần cứng."
+        ),
+        "key_observations": [],
+    }
+    return {
+        "executive_summary": dict(not_requested_section),
+        "production_analysis": dict(not_requested_section),
+        "quality_analysis": dict(not_requested_section),
+        "component_analysis": dict(not_requested_section),
+        "supplier_analysis": dict(not_requested_section),
+        "batch_analysis": dict(not_requested_section),
+        "downtime_analysis": dict(not_requested_section),
+        "risk_areas": [],
+        "recommended_actions": [],
+        "ai_status": "not_requested",
     }
 
 
@@ -2307,6 +2335,70 @@ Trả lời trực tiếp bằng tiếng Việt, dễ hiểu và có căn cứ v
     return response
 
 
+def generate_hardware_ai_response(
+    analysis_result: dict[str, Any],
+    prompt: str,
+) -> dict[str, Any]:
+    prompt_instruction = prompt.strip()
+    try:
+        response = generate_custom_hardware_response(
+            analysis_result,
+            prompt_instruction,
+        )
+    except Exception as error:
+        status_code = getattr(error, "status_code", None)
+        if status_code is None:
+            status_code = getattr(error, "code", None)
+        try:
+            status_code = int(status_code)
+        except (TypeError, ValueError):
+            status_code = None
+
+        if not settings.GEMINI_API_KEY:
+            ai_status = "not_configured"
+            message = (
+                "Gemini chưa được cấu hình; kết quả phân tích xác định "
+                "vẫn được giữ nguyên."
+            )
+        elif is_temporary_ai_error(error):
+            ai_status = "temporarily_unavailable"
+            provider_status = (
+                f" (HTTP {status_code})" if status_code is not None else ""
+            )
+            message = (
+                f"Gemini{provider_status} tạm thời không khả dụng; "
+                "kết quả phân tích xác định vẫn được giữ nguyên."
+            )
+        else:
+            ai_status = "error"
+            message = (
+                "Không thể hoàn tất phần diễn giải AI; kết quả phân tích "
+                "xác định vẫn được giữ nguyên."
+            )
+
+        logger.warning(
+            (
+                "Hardware AI response unavailable: status=%s "
+                "provider_status=%s error_type=%s"
+            ),
+            ai_status,
+            status_code,
+            type(error).__name__,
+        )
+        return {
+            "ai_status": ai_status,
+            "custom_prompt_used": prompt_instruction,
+            "custom_prompt_error": message,
+            "ai_error": message,
+        }
+
+    return {
+        "ai_status": "available",
+        "custom_prompt_used": prompt_instruction,
+        "custom_prompt_response": response,
+    }
+
+
 # =========================================================
 # Main Function
 # =========================================================
@@ -2406,7 +2498,11 @@ def _analyze_hardware_topics(
     topic_patterns = {
         "cpu": (
             "Phân tích CPU",
-            re.compile(r"\b(cpu|processor|microprocessor|cores?|threads?)\b", re.I),
+            re.compile(
+                r"\b(cpu|processor|microprocessor|cores?|threads?|xeon|"
+                r"ryzen|epyc|threadripper|core\s+i[3579])\b",
+                re.I,
+            ),
         ),
         "gpu": (
             "Phân tích GPU",
@@ -2465,7 +2561,6 @@ def _analyze_hardware_topics(
             ),
         ),
     }
-    column_text = " ".join(str(column) for column in dataframe.columns)
     row_texts = [
         " ".join(
             str(value)
@@ -2481,15 +2576,23 @@ def _analyze_hardware_topics(
     results: dict[str, dict[str, Any]] = {}
 
     for domain, (title, pattern) in topic_patterns.items():
-        matching_positions = [
-            index
-            for index, row_text in enumerate(row_texts)
-            if pattern.search(row_text)
+        matching_columns = [
+            str(column)
+            for column in dataframe.columns
+            if pattern.search(str(column))
         ]
-        if not matching_positions and not pattern.search(column_text):
-            continue
+        matching_positions = [
+            position
+            for position, row_text in enumerate(row_texts)
+            if pattern.search(row_text)
+            or any(
+                not pd.isna(dataframe.iloc[position][column])
+                and bool(str(dataframe.iloc[position][column]).strip())
+                for column in matching_columns
+            )
+        ]
         if not matching_positions:
-            matching_positions = list(range(len(dataframe.index)))
+            continue
 
         matched_rows = dataframe.iloc[matching_positions]
         metrics: dict[str, dict[str, int | str | None]] = {
@@ -2664,7 +2767,7 @@ def _analyze_hardware_only_dataset(
             "status": "not_assessed",
             "findings": {},
         },
-        "ai_analysis": build_fallback_deep_analysis(),
+        "ai_analysis": build_not_requested_deep_analysis(),
         "ai_status": "not_requested",
         "evidence": [],
         "dataset_classification": classification,

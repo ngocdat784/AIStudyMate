@@ -1,5 +1,9 @@
 # Backend setup
 
+For system architecture, database relationships, API endpoints, AI/data
+standards, user workflows, and operations, start at the
+[M12 documentation index](../docs/README.md).
+
 ## Intelligent Monitoring
 
 Run the schema migration before starting the API:
@@ -639,13 +643,17 @@ bounded JSON schema before being added to the analysis input.
 
 Hardware CSV/XLSX ingestion is capped at 10 MB and 100,000 rows per file;
 multi-file requests are capped at 10 files, 25 MB combined, and 100,000 rows
-combined. Merged datasets are compressed and persisted in PostgreSQL for one
-hour so trend/intervention requests can reach any API replica. The shared cache
-evicts oldest datasets to stay within 25 entries and a 256 MiB uncompressed
-data budget; records are owner-scoped. Multi-file responses include at most
-1,000 merged-row previews (`merged_rows_truncated` indicates truncation); the
-full dataset remains available by its returned `dataset_id` until cache expiry
-or eviction.
+combined. Manufacturing-compatible multi-file datasets are normalized, merged,
+compressed, and persisted in PostgreSQL for one hour so trend/intervention
+requests can reach any API replica. Hardware inventory and standards-test
+workbooks use a separate `hardware_multi_file` response: each source is
+analyzed in its own schema and results are combined at report level, not
+appended as incompatible rows. Those reports do not create a trend dataset.
+The shared cache evicts oldest datasets to stay within 25 entries and a
+256 MiB uncompressed data budget; records are owner-scoped. Manufacturing
+multi-file responses include at most 1,000 merged-row previews
+(`merged_rows_truncated` indicates truncation); the full dataset remains
+available by its returned `dataset_id` until cache expiry or eviction.
 Alembic revision `b27f4a8d1c30` creates the shared cache table.
 Failed uploads are retained in sync history and can be retried by uploading the
 file again after correcting the source or mapping. Uploaded source files are

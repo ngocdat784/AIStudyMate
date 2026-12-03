@@ -326,6 +326,12 @@ def _taxonomy_profile(dataframe: pd.DataFrame) -> dict[str, Any]:
         ]
         for column in dataframe.columns:
             column_name = str(column)
+            normalized_column_name = _normalize_header(column_name)
+            if component_id == "memory" and re.search(
+                r"\b(gpu|vram|video)\b",
+                normalized_column_name.replace("_", " "),
+            ):
+                continue
             header_matches = any(
                 re.search(
                     rf"(?<!\w){re.escape(alias.casefold())}(?!\w)",
@@ -491,6 +497,18 @@ def profile_hardware_dataframe(dataframe: pd.DataFrame) -> dict[str, Any]:
             mapped_categories.add("gpu_graphics")
         elif category:
             mapped_categories.add(category)
+
+    def record_sensor_matches(
+        source_column: str,
+        matches: list[dict[str, str]],
+    ) -> None:
+        for sensor in matches:
+            add_attribute_category(sensor["category"])
+            recognized_sensors.append({
+                "source_column": source_column,
+                "sensor_id": sensor["id"],
+                "unit": sensor["unit"],
+            })
     known_units = {
         unit.casefold()
         for group in unit_dictionary.get("normalization", {}).values()
@@ -622,6 +640,7 @@ def profile_hardware_dataframe(dataframe: pd.DataFrame) -> dict[str, Any]:
         source = str(column)
         if source in guarded_semantic_columns:
             continue
+        sensor_matches = _match_sensors(source)
         target = alias_to_target.get(_normalize_header(source))
         if target is not None:
             column_mapping[source] = target
@@ -629,18 +648,12 @@ def profile_hardware_dataframe(dataframe: pd.DataFrame) -> dict[str, Any]:
                 attribute_id = target.removeprefix("attributes.")
                 category = attribute_categories.get(attribute_id)
                 add_attribute_category(category)
+            record_sensor_matches(source, sensor_matches)
             continue
 
         normalized = _normalize_header(source).replace("_", " ")
-        sensor_matches = _match_sensors(source)
         if sensor_matches:
-            for sensor in sensor_matches:
-                add_attribute_category(sensor["category"])
-                recognized_sensors.append({
-                    "source_column": source,
-                    "sensor_id": sensor["id"],
-                    "unit": sensor["unit"],
-                })
+            record_sensor_matches(source, sensor_matches)
         category = next(
             (
                 str(item["id"])

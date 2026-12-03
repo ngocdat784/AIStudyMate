@@ -1,9 +1,9 @@
 {
   "pack_id": "hardwareai-knowledge-foundation",
-  "pack_version": "1.16.0",
+  "pack_version": "1.18.0",
   "schema_version": "1.0.0",
-  "created_at": "2026-11-28",
-  "status": "system_integration_analysis_contract",
+  "created_at": "2026-12-03",
+  "status": "workbook_semantic_mapping_and_evidence_corrections",
   "documents_embedded": false,
-  "notes": "Adds a schema-validated hardware analysis context that traces uploaded file hashes through the orchestrator, analyzer versions, evidence summary, and persisted history. The existing hardware analyzer regression baseline and enterprise read-only integration foundation remain in place; this does not certify platform-wide targets or claim all legacy APIs have been migrated."
+  "notes": "Separates BIOS and SMBIOS version semantics, distinguishes system RAM from GPU memory and component temperatures, tightens SAS and NVMe standard evidence, improves workbook semantic mappings, exposes source-linked evidence, and emits structured firmware and device-status findings."
 }

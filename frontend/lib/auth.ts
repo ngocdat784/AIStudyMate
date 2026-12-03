@@ -22,8 +22,9 @@ export function redirectToLogin() {
   }
 
   loginRedirectStarted = true;
-  window.alert("Vui lòng đăng nhập để sử dụng chức năng này.");
-  window.location.assign(new URL("/monitoring", window.location.origin));
+  window.location.assign(
+    new URL("/monitoring?login_required=1", window.location.origin),
+  );
 }
 
 export async function verifyCurrentUser<T>() {

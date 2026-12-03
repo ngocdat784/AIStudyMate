@@ -7,6 +7,7 @@ import pandas as pd
 from docx import Document
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
+from openpyxl import Workbook
 from reportlab.pdfgen import canvas
 
 from app.main import app
@@ -228,6 +229,7 @@ class HardwareMultipleUploadTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         payload = response.json()
+        self.assertEqual(payload["analysis_type"], "manufacturing_multi_file")
         self.assertEqual(payload["file_count"], 2)
         self.assertEqual(payload["total_rows"], 2)
         self.assertEqual(payload["status"], "completed")
@@ -274,6 +276,86 @@ class HardwareMultipleUploadTests(unittest.TestCase):
             "source_file",
         )
         self.assertIsNone(payload["merged_rows"][0]["Date"])
+
+    def test_endpoint_analyzes_hardware_inventory_with_standards_test_suite(self):
+        workbook = Workbook()
+        readme = workbook.active
+        readme.title = "README"
+        readme.append(["HardwareAI standards test suite"])
+
+        cases = workbook.create_sheet("Group_8_Telemetry")
+        cases.append(
+            [
+                "Test_ID",
+                "Test_Area",
+                "Standard_or_Source",
+                "Input_Format",
+                "Raw_Input",
+                "Expected_Detection",
+                "Expected_Result",
+            ]
+        )
+        cases.append(
+            [
+                "T08-001",
+                "Telemetry",
+                "OpenTelemetry",
+                "JSON",
+                '{"name":"system.cpu.utilization","value":0.42}',
+                "OpenTelemetry CPU metric",
+                "PASS",
+            ]
+        )
+        criteria = workbook.create_sheet("Expected_Detection")
+        criteria.append(["Test_ID", "Expected_Detection"])
+        criteria.append(["T08-001", "OpenTelemetry CPU metric"])
+        workbook.create_sheet("11_Test_Summary")
+        workbook_buffer = io.BytesIO()
+        workbook.save(workbook_buffer)
+
+        response = self.client.post(
+            "/api/hardware/analyze-multiple",
+            files=[
+                (
+                    "files",
+                    (
+                        "inventory.csv",
+                        (
+                            b"Device ID,Device Name,CPU Model,CPU Cores\n"
+                            b"HW-001,Workstation Alpha,Xeon W5-2455X,12\n"
+                        ),
+                        "text/csv",
+                    ),
+                ),
+                (
+                    "files",
+                    (
+                        "HardwareAI_8_Standards_TestSuite.xlsx",
+                        workbook_buffer.getvalue(),
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    ),
+                ),
+            ],
+        )
+
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertEqual(payload["analysis_type"], "hardware_multi_file")
+        self.assertEqual(payload["status"], "completed")
+        self.assertEqual(payload["files_processed"], 2)
+        self.assertEqual(payload["files_analyzed"], 2)
+        self.assertEqual(payload["files_failed"], 0)
+        self.assertEqual(payload["hardware_records_analyzed"], 1)
+        self.assertEqual(payload["test_cases_executed"], 1)
+        self.assertEqual(
+            [
+                file_analysis["analysis_type"]
+                for file_analysis in payload["file_analyses"]
+            ],
+            ["hardware", "hardware_standards_test_suite"],
+        )
+        self.assertIsNone(payload["dataset_id"])
+        self.assertIn("không nối dòng", payload["merge_note"])
 
     def test_semicolon_csv_is_parsed_and_defect_type_alias_is_normalized(self):
         semicolon_csv = (

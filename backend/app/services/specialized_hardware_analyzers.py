@@ -39,7 +39,7 @@ class AnalyzerDefinition:
     attributes: dict[str, tuple[str, ...]]
     dimensions: dict[str, str]
     method: str
-    version: str = "1.0.0"
+    version: str = "1.2.0"
 
 
 _DEFINITIONS = (
@@ -56,6 +56,7 @@ _DEFINITIONS = (
             "cpu.cache_l2": ("l2 cache", "cache l2"),
             "cpu.cache_l3": ("l3 cache", "cache l3"),
             "cpu.base_frequency": ("base frequency", "base clock"),
+            "cpu.socket": ("cpu socket", "processor socket"),
             "cpu.current_frequency": (
                 "cpu clock",
                 "cpu frequency",
@@ -91,9 +92,16 @@ _DEFINITIONS = (
         r"\b(gpu|graphics|nvidia|geforce|radeon|intel\s+arc)\b",
         {
             "gpu_model": ("gpu model", "graphics card", "graphics processor"),
+            "gpu.vendor": ("gpu vendor", "gpu manufacturer"),
+            "gpu.driver_version": ("gpu driver version", "graphics driver version"),
             "gpu.architecture": ("gpu architecture", "graphics architecture"),
             "gpu.compute_units": ("compute units", "gpu compute units"),
-            "gpu.vram_capacity": ("vram capacity", "gpu memory capacity", "video memory capacity"),
+            "gpu.vram_capacity": (
+                "vram capacity",
+                "gpu memory capacity",
+                "gpu memory gb",
+                "video memory capacity",
+            ),
             "gpu.vram_used": ("gpu memory used", "vram used", "video memory used"),
             "gpu.memory_bandwidth": ("gpu memory bandwidth", "memory bandwidth"),
             "gpu.clock": ("gpu core clock", "gpu clock", "graphics clock"),
@@ -121,10 +129,13 @@ _DEFINITIONS = (
         "Memory Analyzer",
         r"\b(memory|ram|dram|dimm|ddr[0-9]|lpddr|gddr|hbm)\b",
         {
-            "memory_type": ("memory type", "ram type", "dram type", "ddr4", "ddr5", "ddr6"),
-            "memory_capacity": ("memory capacity", "module capacity", "ram capacity"),
+            "memory_type": ("memory type", "dram type", "ddr4", "ddr5", "ddr6"),
+            "memory.system_type": ("ram type", "system memory type", "system ram type"),
+            "memory_capacity": ("memory capacity", "module capacity"),
+            "memory.system_capacity": ("ram capacity", "system memory capacity", "installed ram capacity"),
+            "memory.system_speed": ("ram speed", "system memory speed", "system ram speed"),
             "memory.rank": ("memory rank", "rank count", "rank"),
-            "memory.data_rate": ("memory data rate", "data rate", "transfer rate", "ram speed"),
+            "memory.data_rate": ("memory data rate", "data rate", "transfer rate"),
             "memory.frequency": ("memory frequency", "memory clock", "dram clock"),
             "memory.usage": (
                 "memory utilization",
@@ -135,11 +146,16 @@ _DEFINITIONS = (
             "memory.timings": ("memory timings", "timings", "cas latency", "cl"),
             "memory.voltage": ("memory voltage", "dram voltage", "vdd"),
             "memory.ecc": ("ecc enabled", "ecc support", "error correction"),
+            "memory.dimm_slots_used": ("dimm slots used", "memory slots used"),
+            "memory.dimm_slots_total": ("dimm slots total", "total dimm slots"),
+            "memory.spd_part_number": ("spd part number", "memory part number"),
             "memory.channel": ("memory channel", "channel count", "memory channels"),
             "memory.error_count": ("memory errors", "ecc errors", "corrected errors", "uncorrected errors"),
             "memory.stability_status": ("memory stability", "memory test status", "memory test result"),
         },
         {
+            "memory.system_capacity": "information",
+            "memory.system_speed": "data_rate",
             "memory_capacity": "information",
             "memory.data_rate": "data_rate",
             "memory.frequency": "frequency",
@@ -154,7 +170,10 @@ _DEFINITIONS = (
         r"\b(storage|ssd|hdd|nvme|sata|sas|scsi|drive|disk)\b",
         {
             "storage_model": ("storage model", "drive model", "disk model", "ssd model"),
+            "storage.type": ("storage type", "drive type"),
+            "storage_capacity": ("storage capacity", "capacity"),
             "storage.interface": ("storage interface", "interface type", "drive interface", "protocol"),
+            "storage.health_percent": ("smart health percent", "storage health percent", "drive health percent"),
             "storage.smart_attributes": ("smart attributes", "smart data", "smart log"),
             "storage.percentage_used": ("percentage used", "life used", "wear level"),
             "storage.life_remaining_percent": ("ssd life remaining", "storage life remaining", "drive life remaining"),
@@ -166,9 +185,11 @@ _DEFINITIONS = (
             "storage.read_latency": ("read latency",),
             "storage.write_latency": ("write latency",),
             "storage.media_errors": ("media errors", "uncorrectable errors"),
-            "storage.health_status": ("storage health", "drive health", "smart health"),
+            "storage.health_status": ("storage health status", "drive health status", "smart health status"),
+            "nvme.critical_warning": ("nvme critical warning", "nvme critical warning flags"),
         },
         {
+            "storage.health_percent": "percentage",
             "storage.percentage_used": "percentage",
             "storage.life_remaining_percent": "percentage",
             "storage.available_spare": "percentage",
@@ -187,7 +208,11 @@ _DEFINITIONS = (
         r"\b(bios|uefi|firmware|acpi|device tree|system firmware)\b",
         {
             "bios_version": ("bios version", "uefi version"),
+            "smbios_version": ("smbios version",),
             "firmware_version": ("firmware version", "microcode version"),
+            "firmware.release_date": ("bios release date", "firmware release date"),
+            "firmware.uefi_enabled": ("uefi enabled", "uefi support"),
+            "device_status": ("firmware status", "device status", "health status"),
             "firmware.configuration": ("firmware configuration", "bios setting", "uefi setting"),
             "firmware.acpi_device": ("acpi device", "acpi hardware id", "device path"),
             "firmware.event": ("firmware event", "firmware log", "boot event"),
@@ -250,6 +275,13 @@ _DEFINITIONS = (
             "cpu_temperature": ("cpu temperature", "cpu temp"),
             "cpu.package_temperature": ("cpu package temperature", "cpu package temp"),
             "gpu_temperature": ("gpu temperature", "gpu temp"),
+            "memory_temperature": ("memory temperature", "ram temperature"),
+            "storage_temperature": (
+                "storage temperature",
+                "ssd temperature",
+                "drive temperature",
+                "disk temperature",
+            ),
             "power_thermal.temperature": ("temperature", "thermal temperature"),
             "cpu.thermal_limit": ("cpu thermal limit", "thermal limit", "tjmax"),
             "power_thermal.thermal_trip_point": ("thermal trip point", "trip temperature"),
@@ -264,6 +296,8 @@ _DEFINITIONS = (
             "cpu_temperature": "temperature",
             "cpu.package_temperature": "temperature",
             "gpu_temperature": "temperature",
+            "memory_temperature": "temperature",
+            "storage_temperature": "temperature",
             "power_thermal.temperature": "temperature",
             "cpu.thermal_limit": "temperature",
             "power_thermal.thermal_trip_point": "temperature",
@@ -358,6 +392,23 @@ def _number(value: Any) -> float | None:
     except ValueError:
         return None
     return number if math.isfinite(number) else None
+
+
+def _has_nonzero_flag(value: Any) -> bool:
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, (int, float)):
+        return value != 0
+    text = str(value).strip()
+    try:
+        return int(text, 0) != 0
+    except ValueError:
+        number = _number(text)
+        return number is not None and number != 0
+
+
+def _is_version_attribute(attribute: str) -> bool:
+    return attribute.endswith("_version") or ".version" in attribute
 
 
 def _unit_dimension(unit: Any) -> str | None:
@@ -476,6 +527,21 @@ def _unit_for_column(
     header_unit = re.search(r"[\[(]([^\])]+)[\])]\s*$", column)
     if header_unit:
         return header_unit.group(1).strip()
+    common_suffix_unit = re.search(
+        r"\s+(%|percent|percentage|GHz|MHz|kHz|Hz|MT/s|GT/s|Gb/s|GB/s|"
+        r"TB|GB|MB|KB|rpm|W|mW|V|mV|A|mA)\s*$",
+        column,
+        re.I,
+    )
+    if common_suffix_unit:
+        return common_suffix_unit.group(1).strip()
+    suffix_unit = re.search(
+        r"\s+(°?\s*c|°?\s*f|deg(?:rees?)?\s*[cf]|celsius|fahrenheit)\s*$",
+        column,
+        re.I,
+    )
+    if suffix_unit:
+        return suffix_unit.group(1).strip()
     if sensor_column is not None or numeric_column_count == 1:
         for unit_column in unit_columns:
             value = dataframe.at[row_index, unit_column]
@@ -504,6 +570,18 @@ def _build_input(
     value_column = reverse_targets.get("sensor_value")
     device_column = reverse_targets.get("hardware.device_label")
     unit_column = reverse_targets.get("sensor.reading_unit")
+    device_id_column = next(
+        (
+            str(column)
+            for column in dataframe.columns
+            if _normalize(column) in {
+                "device id",
+                "hardware device id",
+                "asset id",
+            }
+        ),
+        None,
+    )
     unit_columns = [
         str(column)
         for column in dataframe.columns
@@ -548,6 +626,17 @@ def _build_input(
             if alias is not None:
                 matches.append((attribute, alias, False))
         if matches:
+            if re.search(
+                r"\b(cpu|gpu|memory|ram|storage|ssd|nvme|drive|disk)\b",
+                source_column,
+                re.I,
+            ):
+                matches = [
+                    item
+                    for item in matches
+                    if item[0] != "power_thermal.temperature"
+                ]
+        if matches:
             column_candidates.append((source_column, matches))
 
     def add_observation(
@@ -563,6 +652,9 @@ def _build_input(
     ) -> None:
         if _is_missing(raw_value) or str(raw_value).strip() == "":
             return
+        retained_value = _json_value(raw_value)
+        if _is_version_attribute(attribute):
+            retained_value = str(retained_value)
         expected_dimension = definition.dimensions.get(attribute)
         observed_dimension = _unit_dimension(unit)
         compatibility = (
@@ -578,12 +670,17 @@ def _build_input(
             "attribute": attribute,
             "source_column": source_column,
             "source_row": source_row,
-            "raw_value": _json_value(raw_value),
+            "raw_value": retained_value,
             "unit_raw": unit,
+            "unit": normalize_unit_label(unit),
             "unit_compatibility": compatibility,
             "matched_alias": matched_alias,
             "context": context,
         }
+        if device_id_column is not None:
+            device_id = dataframe.iloc[row_position][device_id_column]
+            if not _is_missing(device_id) and str(device_id).strip():
+                item["device_id"] = str(device_id).strip()
         if source_label_column is not None:
             item["source_label_column"] = source_label_column
         rows_by_position.setdefault(
@@ -594,9 +691,7 @@ def _build_input(
                 "evidence": [],
             },
         )
-        rows_by_position[row_position]["attributes"][attribute] = _json_value(
-            raw_value
-        )
+        rows_by_position[row_position]["attributes"][attribute] = retained_value
         rows_by_position[row_position]["evidence"].append(item)
         evidence.append(item)
 
@@ -745,14 +840,18 @@ def _summarize_metrics(
         grouped.setdefault(item["attribute"], []).append(item)
     summaries = {}
     for attribute, items in grouped.items():
-        numbers = [
+        is_version = _is_version_attribute(attribute)
+        is_bitfield = attribute == "nvme.critical_warning"
+        numbers = [] if is_version or is_bitfield else [
             number
             for item in items
             if (number := _number(item["raw_value"])) is not None
         ]
         numeric_items = [
             item for item in items
-            if _number(item["raw_value"]) is not None
+            if not is_version
+            and not is_bitfield
+            and _number(item["raw_value"]) is not None
         ]
         unit_keys = {
             normalize_unit_label(item["unit_raw"])
@@ -760,21 +859,57 @@ def _summarize_metrics(
             else None
             for item in numeric_items
         }
-        comparable_units = len(unit_keys) <= 1
+        is_device_score = attribute == "storage.health_percent" and len({
+            str(item.get("device_id"))
+            for item in items
+            if item.get("device_id")
+        }) > 1
+        comparable_units = len(unit_keys) <= 1 and not is_device_score
         units = sorted({
             str(item["unit_raw"])
             for item in items
             if item.get("unit_raw")
         })
+        normalized_units = {
+            normalize_unit_label(item["unit_raw"])
+            for item in numeric_items
+            if item.get("unit_raw")
+        }
+        normalized_units.update(
+            None
+            for item in numeric_items
+            if not item.get("unit_raw")
+        )
         summaries[attribute] = {
             "observation_count": len(items),
             "numeric_count": len(numbers),
             "minimum": min(numbers) if numbers and comparable_units else None,
             "maximum": max(numbers) if numbers and comparable_units else None,
             "mean": mean(numbers) if numbers and comparable_units else None,
+            "unit": (
+                next(iter(normalized_units))
+                if len(normalized_units) == 1
+                else None
+            ),
             "observed_units": units,
+            "observations": [
+                {
+                    "device_id": item.get("device_id"),
+                    "source_column": item["source_column"],
+                    "source_row": item["source_row"],
+                    "unit": item.get("unit"),
+                    "raw_value": item["raw_value"],
+                }
+                for item in items
+            ],
             "numeric_aggregation_status": (
-                "comparable"
+                "not_applicable_version_string"
+                if is_version
+                else "not_applicable_bitfield"
+                if is_bitfield
+                else "not_aggregated_across_devices"
+                if is_device_score
+                else "comparable"
                 if comparable_units
                 else "not_comparable_units"
             ),
@@ -854,14 +989,31 @@ def _run_anomaly_checks(
         check_range("cpu.utilization", minimum=0, maximum=100, required_unit="%", severity="error", rule_id="cpu_utilization_bounds", message="CPU utilization is outside 0-100%.")
         check_range("cpu_temperature", maximum=100, required_unit="Cel", severity="warning", rule_id="cpu_temperature_screen", message="CPU temperature exceeds the generic 100 C screening threshold.")
         check_range("cpu.package_temperature", maximum=100, required_unit="Cel", severity="warning", rule_id="cpu_package_temperature_screen", message="CPU package temperature exceeds the generic 100 C screening threshold.")
-        core_count = metrics.get("cpu_core_count", {}).get("maximum")
-        threads = metrics.get("cpu.threads", {}).get("minimum")
-        if core_count is not None and threads is not None and threads < core_count:
-            findings.append({
-                "id": "cpu_threads_below_cores",
-                "severity": "review",
-                "message": "Reported logical threads are fewer than reported cores; verify hybrid-core reporting and source semantics.",
-            })
+        cpu_counts_by_row: dict[tuple[str, Any], dict[str, dict[str, Any]]] = {}
+        for item in evidence:
+            attribute = item["attribute"]
+            if attribute not in {"cpu_core_count", "cpu.threads"}:
+                continue
+            key = (
+                str(item.get("device_id") or ""),
+                item["source_row"],
+            )
+            cpu_counts_by_row.setdefault(key, {})[attribute] = item
+        for counts in cpu_counts_by_row.values():
+            core_item = counts.get("cpu_core_count")
+            thread_item = counts.get("cpu.threads")
+            if core_item is None or thread_item is None:
+                continue
+            core_count = _number(core_item["raw_value"])
+            threads = _number(thread_item["raw_value"])
+            if core_count is not None and threads is not None and threads < core_count:
+                findings.append({
+                    "id": "cpu_threads_below_cores",
+                    "severity": "review",
+                    "device_id": core_item.get("device_id"),
+                    "message": "Reported logical threads are fewer than reported cores; verify hybrid-core reporting and source semantics.",
+                    "evidence": [core_item, thread_item],
+                })
         check_status(("power_thermal.thermal_throttling",), ("true", "yes", "throttled", "active"), rule_id="cpu_thermal_throttling_reported", message="Source reports CPU thermal throttling.")
     elif analyzer_id == "gpu":
         check_range("gpu.utilization", minimum=0, maximum=100, required_unit="%", severity="error", rule_id="gpu_utilization_bounds", message="GPU utilization is outside 0-100%.")
@@ -894,6 +1046,21 @@ def _run_anomaly_checks(
                     "evidence": [item],
                 })
         check_status(("storage.health_status",), ("failed", "critical", "bad"), rule_id="storage_health_reported_bad", message="Source reports a critical storage health state.", severity="error")
+        for item in evidence:
+            if (
+                item["attribute"] == "nvme.critical_warning"
+                and _has_nonzero_flag(item["raw_value"])
+            ):
+                findings.append({
+                    "id": "nvme_critical_warning_reported",
+                    "severity": "warning",
+                    "message": (
+                        "A non-zero NVMe critical-warning value was reported. "
+                        "Review the source and device-specific interpretation; "
+                        "no failure cause is inferred."
+                    ),
+                    "evidence": [item],
+                })
     elif analyzer_id == "firmware":
         check_status(("firmware.error", "firmware.event", "device_status"), ("error", "failed", "failure", "fatal"), rule_id="firmware_error_reported", message="Firmware or device log contains an error/failure status.", severity="error")
         for item in evidence:
@@ -902,6 +1069,22 @@ def _run_anomaly_checks(
                     "id": "firmware_error_requires_context",
                     "severity": "review",
                     "message": "Firmware error was retained for investigation; no root cause is inferred.",
+                    "evidence": [item],
+                })
+            if (
+                item["attribute"] == "device_status"
+                and str(item["raw_value"]).strip().casefold()
+                in {"update available", "update recommended", "update required"}
+            ):
+                findings.append({
+                    "id": "firmware_update_available",
+                    "severity": "review",
+                    "status": "requires_review",
+                    "message": (
+                        "The source reports a firmware update opportunity. "
+                        "Verify the device model and vendor release notes "
+                        "before applying an update."
+                    ),
                     "evidence": [item],
                 })
     elif analyzer_id == "connectivity":
@@ -1069,6 +1252,31 @@ def _run_anomaly_checks(
                 "message": "Error codes were extracted but require a model/source-specific code catalog for interpretation.",
                 "evidence": error_codes,
             })
+        for item in evidence:
+            if item["attribute"] != "device_status":
+                continue
+            status_value = str(item["raw_value"]).strip().casefold()
+            if status_value not in {
+                "warning",
+                "warn",
+                "degraded",
+                "requires review",
+            }:
+                continue
+            findings.append({
+                "type": "device_health_status",
+                "severity": "warning",
+                "device_id": item.get("device_id"),
+                "source_column": item["source_column"],
+                "source_row": item["source_row"],
+                "raw_value": item["raw_value"],
+                "status": "requires_review",
+                "message": (
+                    "The source reports a warning state. Review the device "
+                    "status; this is not a diagnosis of hardware failure."
+                ),
+                "evidence": [item],
+            })
         thermal_errors = [
             item for item in evidence
             if item["attribute"] in {
@@ -1235,7 +1443,7 @@ def analyze_specialized_hardware(
     return {
         "schema_version": "1.0.0",
         "orchestrator_id": "specialized_hardware_analysis",
-        "orchestrator_version": "1.0.0",
+        "orchestrator_version": "1.2.0",
         "output_schema_id": _OUTPUT_SCHEMA["$id"],
         "analyzer_count": len(analyzers),
         "completed_count": sum(

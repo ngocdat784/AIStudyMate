@@ -4163,6 +4163,77 @@ def analyze_hardware_workbook(
     cross_domain_hardware_intelligence = analyze_cross_domain_hardware(
         cross_domain_sources
     )
+    evidence = cross_domain_hardware_intelligence.get("evidence", [])
+    evidence_ids_by_source: dict[tuple[str, ...], str] = {}
+    for item in evidence:
+        key = (
+            str(item.get("source_sheet", "")),
+            str(item.get("source_row", "")),
+            str(item.get("source_column", "")),
+            str(item.get("attribute", "")),
+            str(item.get("raw_value", "")),
+            str(item.get("unit_raw", "")),
+        )
+        evidence_ids_by_source[key] = str(item["evidence_id"])
+
+    hardware_findings = []
+    for sheet_result in specialized_sheet_analyses:
+        sheet_name = str(sheet_result["sheet_name"])
+        analysis = sheet_result["analysis"]
+        for analyzer in analysis["analyzers"]:
+            for item in analyzer["evidence"]:
+                key = (
+                    sheet_name,
+                    str(item.get("source_row", "")),
+                    str(item.get("source_column", "")),
+                    str(item.get("attribute", "")),
+                    str(item.get("raw_value", "")),
+                    str(item.get("unit_raw", "")),
+                )
+                evidence_id = evidence_ids_by_source.get(key)
+                if evidence_id:
+                    item["evidence_id"] = evidence_id
+            for finding_group in ("findings", "anomalies"):
+                for finding in analyzer[finding_group]:
+                    finding_evidence_ids = set()
+                    for item in finding.get("evidence", []):
+                        key = (
+                            sheet_name,
+                            str(item.get("source_row", "")),
+                            str(item.get("source_column", "")),
+                            str(item.get("attribute", "")),
+                            str(item.get("raw_value", "")),
+                            str(item.get("unit_raw", "")),
+                        )
+                        evidence_id = evidence_ids_by_source.get(key)
+                        if evidence_id:
+                            item["evidence_id"] = evidence_id
+                            finding_evidence_ids.add(evidence_id)
+                    hardware_findings.append({
+                        **finding,
+                        "source_sheet": sheet_name,
+                        "analyzer_id": analyzer["analyzer_id"],
+                        "evidence_ids": sorted(finding_evidence_ids),
+                    })
+
+    recommendations = []
+    for finding in hardware_findings:
+        if finding.get("type") == "device_health_status":
+            recommendations.append(
+                "Review the reported device warning and confirm status with "
+                "the device vendor; the data does not establish a failure cause."
+            )
+        elif finding.get("id") == "nvme_critical_warning_reported":
+            recommendations.append(
+                "Review the non-zero NVMe critical-warning value against "
+                "device-specific documentation and telemetry."
+            )
+        elif finding.get("id") == "firmware_update_available":
+            recommendations.append(
+                "Verify the firmware update against the exact device model "
+                "and vendor release notes before applying it."
+            )
+    recommendations = list(dict.fromkeys(recommendations))
     result = {
         "analysis_type": analysis_type,
         "title": (
@@ -4192,7 +4263,7 @@ def analyze_hardware_workbook(
             "Nhận diện tiêu chuẩn dựa trên dấu hiệu cấu trúc trong workbook; "
             "không xác nhận tuân thủ đầy đủ đặc tả chính thức."
         ],
-        "recommendations": [],
+        "recommendations": recommendations,
         "product_performance": [],
         "model_performance": [],
         "component_performance": [],
@@ -4239,6 +4310,8 @@ def analyze_hardware_workbook(
         "dataset_classification": classification,
         "hardware_standards": standards_result,
         "hardware_profile": profile,
+        "evidence": evidence,
+        "hardware_findings": hardware_findings,
         "connectivity_analysis": connectivity_links,
         "cross_sheet_relationships": cross_sheet_relationships,
         "connectivity_time_series": connectivity_time_series,

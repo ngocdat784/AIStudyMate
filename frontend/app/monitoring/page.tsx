@@ -246,6 +246,19 @@ export default function MonitoringPage() {
   );
 
   useEffect(() => {
+    const loginNoticeTimer = window.setTimeout(() => {
+      const currentUrl = new URL(window.location.href);
+      if (currentUrl.searchParams.get("login_required") !== "1") {
+        return;
+      }
+      setMessage("Vui lòng đăng nhập để sử dụng chức năng này.");
+      currentUrl.searchParams.delete("login_required");
+      window.history.replaceState(
+        window.history.state,
+        "",
+        `${currentUrl.pathname}${currentUrl.search}${currentUrl.hash}`,
+      );
+    }, 0);
     const syncToken = () => {
       const nextToken = window.localStorage.getItem("monitoring-token") ?? "";
       setToken(nextToken);
@@ -259,6 +272,7 @@ export default function MonitoringPage() {
     window.addEventListener(AUTH_CHANGED_EVENT, syncToken);
     window.addEventListener("storage", syncToken);
     return () => {
+      window.clearTimeout(loginNoticeTimer);
       window.removeEventListener(AUTH_CHANGED_EVENT, syncToken);
       window.removeEventListener("storage", syncToken);
     };

@@ -1,5 +1,5 @@
 {
-  "version": "1.0.0",
+  "version": "1.1.0",
   "components": [
     {
       "id": "cpu",
@@ -36,12 +36,21 @@
     },
     {
       "id": "memory",
-      "label": "System and graphics memory",
+      "label": "System memory",
       "category": "memory",
-      "aliases": ["memory", "ram", "dram", "dimm", "sodimm", "ddr4", "ddr5", "ddr6", "lpddr", "gddr", "hbm"],
+      "aliases": ["memory", "ram", "dram", "dimm", "sodimm", "ddr4", "ddr5", "ddr6", "lpddr"],
       "vendors": [],
       "architectures": [],
-      "technologies": ["DDR4", "DDR5", "DDR6", "LPDDR", "GDDR", "HBM"]
+      "technologies": ["DDR4", "DDR5", "DDR6", "LPDDR"]
+    },
+    {
+      "id": "gpu_memory",
+      "label": "GPU memory",
+      "category": "gpu_graphics",
+      "aliases": ["gpu memory", "video memory", "vram", "gddr", "hbm"],
+      "vendors": [],
+      "architectures": [],
+      "technologies": ["GDDR", "HBM"]
     },
     {
       "id": "storage",

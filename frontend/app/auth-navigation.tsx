@@ -166,6 +166,9 @@ export default function AuthNavigation() {
           </details>
         ))}
       </nav>
+      <Link className="site-help-link" href="/help">
+        Trợ giúp
+      </Link>
       <button
         className="site-theme-toggle"
         type="button"

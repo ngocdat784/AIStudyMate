@@ -31,6 +31,75 @@ from app.services.hardware_ai_service import (
 
 
 class HardwareAnalysisTests(unittest.TestCase):
+    def test_hardware_only_analysis_does_not_report_ai_as_unavailable(self):
+        dataframe = pd.DataFrame(
+            {
+                "Device Name": ["Test workstation"],
+                "CPU Model": ["Example CPU"],
+                "GPU Model": ["Example GPU"],
+                "RAM Capacity GB": [16],
+                "Storage Capacity GB": [512],
+            }
+        )
+
+        result = hardware_service.analyze_hardware_dataframe(dataframe)
+
+        self.assertEqual(result["ai_status"], "not_requested")
+        self.assertEqual(result["ai_analysis"]["ai_status"], "not_requested")
+        self.assertIn(
+            "không được yêu cầu",
+            result["ai_analysis"]["executive_summary"]["summary"],
+        )
+
+    def test_hardware_ai_response_reports_success(self):
+        with patch.object(
+            hardware_service,
+            "generate_custom_hardware_response",
+            return_value="Phân tích có căn cứ.",
+        ) as generate_response:
+            result = hardware_service.generate_hardware_ai_response(
+                {"summary": "Inventory"},
+                "  Phân tích inventory.  ",
+            )
+
+        self.assertEqual(result["ai_status"], "available")
+        self.assertEqual(result["custom_prompt_used"], "Phân tích inventory.")
+        self.assertEqual(
+            result["custom_prompt_response"],
+            "Phân tích có căn cứ.",
+        )
+        generate_response.assert_called_once_with(
+            {"summary": "Inventory"},
+            "Phân tích inventory.",
+        )
+
+    def test_hardware_ai_response_classifies_provider_503(self):
+        error = errors.APIError(
+            503,
+            {"error": {"message": "service unavailable"}},
+        )
+        with (
+            patch.object(
+                hardware_service.settings,
+                "GEMINI_API_KEY",
+                "test-api-key",
+            ),
+            patch.object(
+                hardware_service,
+                "generate_custom_hardware_response",
+                side_effect=error,
+            ),
+        ):
+            result = hardware_service.generate_hardware_ai_response(
+                {"summary": "Inventory"},
+                "Phân tích inventory.",
+            )
+
+        self.assertEqual(result["ai_status"], "temporarily_unavailable")
+        self.assertIn("HTTP 503", result["custom_prompt_error"])
+        self.assertIn("vẫn được giữ nguyên", result["custom_prompt_error"])
+        self.assertEqual(result["ai_error"], result["custom_prompt_error"])
+
     def test_gemini_retry_retries_temporary_api_errors(self):
         response = Mock(output_text="ok")
         operation = Mock(

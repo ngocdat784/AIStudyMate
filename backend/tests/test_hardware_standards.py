@@ -18,6 +18,33 @@ from app.services.manufacturing_data_foundation import (
 
 
 class HardwareStandardsTests(unittest.TestCase):
+    def test_sas_requires_specific_headers_or_sas_interface_values(self):
+        generic_inventory = detect_hardware_standards(
+            pd.DataFrame({
+                "Device ID": ["HW-001", "HW-002"],
+                "Storage Interface": ["NVMe", "SATA III"],
+            })
+        )
+        sas_interface = detect_hardware_standards(
+            pd.DataFrame({
+                "Device ID": ["HW-003"],
+                "Storage Interface": ["Serial Attached SCSI"],
+            })
+        )
+
+        self.assertNotIn("SAS", generic_inventory["detected_ids"])
+        self.assertIn("SAS", sas_interface["detected_ids"])
+        sas_result = next(
+            item
+            for item in sas_interface["detected_standards"]
+            if item["id"] == "SAS"
+        )
+        self.assertTrue(sas_result["evidence_validated"])
+        self.assertEqual(
+            sas_result["evidence"][0]["matched_values"],
+            ["Serial Attached SCSI"],
+        )
+
     def test_p0_pack_contains_all_requested_standards(self):
         pack = get_hardware_standards_pack()
 
@@ -575,6 +602,31 @@ class HardwareStandardsTests(unittest.TestCase):
             )
         )
         self.assertEqual(result["detected_ids"], [])
+
+    def test_nvme_version_alone_does_not_claim_generic_nvme_detection(self):
+        version_only = detect_hardware_standards(
+            pd.DataFrame({"NVMe Version": ["2.0"]}),
+            structural_only=True,
+        )
+        self.assertEqual(version_only["detected_ids"], ["NVME_BASE"])
+
+        explicit_interface = detect_hardware_standards(
+            pd.DataFrame({
+                "Storage Interface": ["NVMe"],
+                "NVMe Version": ["2.0"],
+            }),
+            structural_only=True,
+        )
+        self.assertTrue({"NVME", "NVME_BASE"} <= set(
+            explicit_interface["detected_ids"]
+        ))
+        nvme = next(
+            item
+            for item in explicit_interface["detected_standards"]
+            if item["id"] == "NVME"
+        )
+        self.assertEqual(nvme["evidence"][0]["matched_values"], ["NVMe"])
+        self.assertIn("Storage Interface", nvme["evidence"][0]["matched_fields"])
 
     def test_generic_electrical_aliases_do_not_claim_ipmi(self):
         result = detect_hardware_standards(

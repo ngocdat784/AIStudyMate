@@ -1,5 +1,5 @@
 {
-  "version": "1.10.0",
+  "version": "1.12.0",
   "attributes": [
     {"id": "system_manufacturer", "label": "System manufacturer", "category": "system_firmware", "data_type": "string"},
     {"id": "system_model", "label": "System model", "category": "system_firmware", "data_type": "string"},
@@ -8,6 +8,7 @@
     {"id": "motherboard_model", "label": "Motherboard model", "category": "system_firmware", "data_type": "string"},
     {"id": "bios_vendor", "label": "BIOS vendor", "category": "system_firmware", "data_type": "string"},
     {"id": "bios_version", "label": "BIOS version", "category": "system_firmware", "data_type": "string"},
+    {"id": "smbios_version", "label": "SMBIOS version", "category": "system_firmware", "data_type": "string"},
     {"id": "firmware_version", "label": "Firmware version", "category": "system_firmware", "data_type": "string"},
     {"id": "secure_boot", "label": "Secure Boot state", "category": "system_firmware", "data_type": "boolean"},
     {"id": "cpu_model", "label": "CPU model", "category": "cpu", "data_type": "string"},
@@ -120,6 +121,13 @@
     {"id": "power_thermal.temperature", "label": "Power and thermal sensor temperature", "category": "power_thermal", "data_type": "number", "unit": "Cel"},
     {"id": "power_thermal.cpu_temperature", "label": "CPU thermal sensor temperature", "category": "power_thermal", "data_type": "number", "unit": "Cel"},
     {"id": "power_thermal.gpu_temperature", "label": "GPU thermal sensor temperature", "category": "power_thermal", "data_type": "number", "unit": "Cel"},
+    {"id": "power_thermal.memory_temperature", "label": "System memory temperature", "category": "power_thermal", "data_type": "number", "unit": "Cel"},
+    {"id": "power_thermal.storage_temperature", "label": "Storage device temperature", "category": "power_thermal", "data_type": "number", "unit": "Cel"},
+    {"id": "memory.system_capacity", "label": "System memory capacity", "category": "memory", "data_type": "string"},
+    {"id": "memory.system_type", "label": "System memory type", "category": "memory", "data_type": "string"},
+    {"id": "memory.system_speed", "label": "System memory speed", "category": "memory", "data_type": "string"},
+    {"id": "memory.vram_capacity", "label": "GPU VRAM capacity", "category": "gpu", "data_type": "string"},
+    {"id": "memory.vram_type", "label": "GPU VRAM type", "category": "gpu", "data_type": "string"},
     {"id": "power_thermal.energy", "label": "Energy measurement", "category": "power_thermal", "data_type": "number"},
     {"id": "power_thermal.power_consumption", "label": "Power consumption", "category": "power_thermal", "data_type": "number"},
     {"id": "power_thermal.psu_efficiency", "label": "Power supply efficiency", "category": "power_thermal", "data_type": "number", "unit": "%"},
@@ -327,6 +335,17 @@
     {"id": "power_thermal.gpu_connector_requirement", "label": "GPU-required power connector", "category": "power_thermal", "data_type": "string"},
     {"id": "power_thermal.psu_available_connectors", "label": "Power supply available connectors", "category": "power_thermal", "data_type": "string"},
     {"id": "motherboard.form_factor", "label": "Motherboard form factor", "category": "system_firmware", "data_type": "string"},
-    {"id": "case.supported_form_factor", "label": "Case-supported motherboard form factors", "category": "physical_inventory", "data_type": "string"}
+    {"id": "case.supported_form_factor", "label": "Case-supported motherboard form factors", "category": "physical_inventory", "data_type": "string"},
+    {"id": "gpu.vendor", "label": "GPU vendor", "category": "gpu", "data_type": "string"},
+    {"id": "gpu.driver_version", "label": "GPU driver version", "category": "gpu", "data_type": "string"},
+    {"id": "memory.dimm_slots_used", "label": "Occupied DIMM slot count", "category": "memory", "data_type": "integer"},
+    {"id": "memory.dimm_slots_total", "label": "Total DIMM slot count", "category": "memory", "data_type": "integer"},
+    {"id": "memory.spd_part_number", "label": "Memory SPD part number", "category": "memory", "data_type": "identifier"},
+    {"id": "storage.type", "label": "Storage device type", "category": "storage", "data_type": "string"},
+    {"id": "storage.health_percent", "label": "Reported storage health percentage", "category": "storage", "data_type": "number", "unit": "%"},
+    {"id": "firmware.release_date", "label": "Firmware release date", "category": "system_firmware", "data_type": "date"},
+    {"id": "firmware.uefi_enabled", "label": "UEFI enabled state", "category": "system_firmware", "data_type": "boolean"},
+    {"id": "nvme.critical_warning", "label": "NVMe critical warning flags", "category": "storage", "data_type": "integer"},
+    {"id": "system_uuid", "label": "System UUID", "category": "system_firmware", "data_type": "identifier"}
   ]
 }

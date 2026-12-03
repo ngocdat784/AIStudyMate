@@ -578,6 +578,9 @@ type HardwareResult = {
   hardware_workbook_analysis?: HardwareWorkbookAnalysis;
   custom_prompt_response?: string;
   custom_prompt_error?: string;
+  custom_prompt_used?: string;
+  ai_status?: string;
+  ai_error?: string;
   analysis_history_id?: number | null;
   analysis_context?: {
     contract_version: string;
@@ -783,7 +786,44 @@ type MultiFileReport = {
   error?: string;
 };
 
-type MultiFileResult = {
+type HardwareMultiFileMetrics = {
+  hardware_records: number;
+  test_cases_executed: number;
+  test_cases_correct: number;
+  test_cases_evaluated: number;
+  test_suite_score_percentage: number | null;
+  detected_standards: string[];
+  hardware_domains: string[];
+};
+
+type HardwareMultiFileReport = {
+  filename: string;
+  status: string;
+  row_count: number;
+  analysis_type: string | null;
+  summary: string;
+  metrics?: Partial<HardwareMultiFileMetrics>;
+  warnings?: string[];
+  error?: string;
+};
+
+type HardwareMultiFileResult = {
+  analysis_type: "hardware_multi_file";
+  status: string;
+  summary: string;
+  merge_note: string;
+  files_processed: number;
+  files_analyzed: number;
+  files_failed: number;
+  files_incompatible: number;
+  hardware_records_analyzed: number;
+  test_cases_executed: number;
+  dataset_id: null;
+  file_analyses: HardwareMultiFileReport[];
+};
+
+type ManufacturingMultiFileResult = {
+  analysis_type: "manufacturing_multi_file";
   status: string;
   files_processed: number;
   files_valid: number;
@@ -809,6 +849,10 @@ type MultiFileResult = {
   dataset_cache_ttl_seconds: number | null;
   file_reports: MultiFileReport[];
 };
+
+type MultiFileResult =
+  | HardwareMultiFileResult
+  | ManufacturingMultiFileResult;
 
 type TrendMetric =
   | "production"
@@ -1594,7 +1638,7 @@ export default function Home() {
       files.length > 10
         ? "Chỉ hỗ trợ tối đa 10 file mỗi lần."
         : files.length === 1
-          ? "Cần chọn ít nhất hai file để gộp dữ liệu."
+          ? "Cần chọn ít nhất hai file để phân tích."
           : ""
     );
   };
@@ -1602,7 +1646,7 @@ export default function Home() {
   const handleAnalyzeMultiple = async () => {
     if (multipleFiles.length < 2 || multipleFiles.length > 10) {
       setMultipleError(
-        "Vui lòng chọn từ 2 đến 10 file CSV hoặc XLSX."
+        "Vui lòng chọn từ 2 đến 10 file CSV hoặc XLSX để phân tích."
       );
       return;
     }
@@ -1634,7 +1678,7 @@ export default function Home() {
         throw new Error(
           typeof data.detail === "string"
             ? data.detail
-            : "Không thể chuẩn hóa và gộp các file."
+            : "Không thể phân tích các file."
         );
       }
 
@@ -2563,8 +2607,9 @@ export default function Home() {
                 disabled={loading || comparisonLoading}
               />
               <small>
-                Báo cáo phân tích chuẩn vẫn chạy trước; phản hồi cho prompt
-                riêng sẽ hiển thị bên dưới.
+                Để trống prompt, inventory phần cứng vẫn được Gemini phân
+                tích mặc định. Nếu Gemini tạm lỗi (ví dụ HTTP 503), kết quả
+                phân tích xác định vẫn được giữ.
               </small>
             </label>
 
@@ -2697,10 +2742,10 @@ export default function Home() {
             <a className="capability-card" href="#multi-file-analysis">
               <span className="capability-icon">02</span>
               <span className="capability-status">SẴN SÀNG</span>
-              <h3>Gộp nhiều tệp &amp; xu hướng</h3>
+              <h3>Phân tích nhiều tệp</h3>
               <p>
-                Kiểm tra chất lượng, hợp nhất dữ liệu và phân tích biến động
-                theo thời gian.
+                Kiểm tra schema từng file, hợp nhất dữ liệu tương thích hoặc
+                tổng hợp kết quả riêng theo miền.
               </p>
               <span className="capability-link">Mở công cụ <span aria-hidden="true">↗</span></span>
             </a>
@@ -2764,10 +2809,10 @@ export default function Home() {
             <div>
               <span className="section-number">06</span>
               <div>
-                <h3>Upload nhiều file &amp; phân tích xu hướng</h3>
+                <h3>Phân tích nhiều file</h3>
                 <p>
-                  Chuẩn hóa và gộp 2–10 file, giữ báo cáo từng file và
-                  nguồn gốc bản ghi trước khi phân tích.
+                  Nhận diện schema từng file, phân tích theo đúng miền dữ liệu
+                  và không ép các cấu trúc khác nhau vào cùng một bảng.
                 </p>
               </div>
             </div>
@@ -2824,7 +2869,7 @@ export default function Home() {
           <div className="upload-footer multi-upload-footer">
             <div className="upload-hint">
               <span>6.1–6.5</span>
-              Chuẩn hóa · Gộp · KPI Python · AI diễn giải
+              Nhận diện schema · Phân tích theo miền · Giữ nguồn gốc
             </div>
             <button
               type="button"
@@ -2840,11 +2885,11 @@ export default function Home() {
               {multipleLoading ? (
                 <>
                   <span className="spinner" />
-                  Đang kiểm tra và gộp...
+                  Đang phân tích...
                 </>
               ) : (
                 <>
-                  Kiểm tra &amp; gộp file <span>→</span>
+                  Phân tích nhiều file <span>→</span>
                 </>
               )}
             </button>
@@ -2852,6 +2897,158 @@ export default function Home() {
         </section>
 
         {multipleResult && !multipleLoading && (
+          multipleResult.analysis_type === "hardware_multi_file" ? (
+            <section
+              id="multi-file-dashboard"
+              className="production-dashboard multi-file-dashboard"
+            >
+              <div className="dashboard-heading">
+                <div>
+                  <div className="result-label">HARDWARE MULTI-FILE</div>
+                  <h2>Kết quả phân tích nhiều file phần cứng</h2>
+                  <p>{multipleResult.merge_note}</p>
+                </div>
+                <div className="data-file">
+                  <span>TRẠNG THÁI</span>
+                  <strong>
+                    {multipleResult.status === "completed_with_warnings"
+                      ? "Hoàn tất, có cảnh báo"
+                      : multipleResult.status === "failed"
+                        ? "Không thể phân tích"
+                        : "Hoàn tất"}
+                  </strong>
+                </div>
+              </div>
+
+              <div className="multi-file-stat-grid">
+                <div className="multi-file-stat">
+                  <span>File đã phân tích</span>
+                  <strong>
+                    {multipleResult.files_analyzed}/
+                    {multipleResult.files_processed}
+                  </strong>
+                </div>
+                <div className="multi-file-stat">
+                  <span>Bản ghi phần cứng</span>
+                  <strong>
+                    {multipleResult.hardware_records_analyzed.toLocaleString(
+                      "vi-VN"
+                    )}
+                  </strong>
+                </div>
+                <div className="multi-file-stat">
+                  <span>Ca kiểm thử đã chạy</span>
+                  <strong>
+                    {multipleResult.test_cases_executed.toLocaleString(
+                      "vi-VN"
+                    )}
+                  </strong>
+                </div>
+                <div className="multi-file-stat">
+                  <span>File lỗi / không tương thích</span>
+                  <strong>
+                    {(
+                      multipleResult.files_failed +
+                      multipleResult.files_incompatible
+                    ).toLocaleString("vi-VN")}
+                  </strong>
+                </div>
+              </div>
+
+              <section className="dashboard-card multi-file-reports">
+                <div className="dashboard-card-header">
+                  <div>
+                    <span>01</span>
+                    <h3>Kết quả theo file</h3>
+                  </div>
+                  <p>{multipleResult.summary}</p>
+                </div>
+                <div className="file-report-list">
+                  {multipleResult.file_analyses.map((file, fileIndex) => (
+                    <article
+                      className="file-report"
+                      key={`${file.filename}-${file.status}-${fileIndex}`}
+                    >
+                      <div className="file-report-heading">
+                        <div>
+                          <strong>{file.filename}</strong>
+                          {file.analysis_type && (
+                            <span>
+                              {file.analysis_type ===
+                              "hardware_standards_test_suite"
+                                ? "Bộ ca kiểm thử tiêu chuẩn"
+                                : "Phân tích dữ liệu phần cứng"}
+                            </span>
+                          )}
+                        </div>
+                        <span
+                          className={`file-status file-status-${file.status}`}
+                        >
+                          {file.status === "analyzed"
+                            ? "Đã phân tích"
+                            : file.status === "incompatible"
+                              ? "Không tương thích"
+                              : "Lỗi"}
+                        </span>
+                      </div>
+                      {file.summary && <p>{file.summary}</p>}
+                      {file.metrics?.hardware_records ? (
+                        <p>
+                          {file.metrics.hardware_records.toLocaleString(
+                            "vi-VN"
+                          )}{" "}
+                          bản ghi phần cứng
+                        </p>
+                      ) : null}
+                      {file.metrics?.test_cases_executed ? (
+                        <div className="file-report-kpi-counts">
+                          <span>
+                            <strong>Ca đã chạy:</strong>{" "}
+                            {file.metrics.test_cases_executed}
+                          </span>
+                          {typeof file.metrics.test_cases_correct ===
+                            "number" &&
+                            typeof file.metrics.test_cases_evaluated ===
+                              "number" && (
+                              <span>
+                                <strong>Đối chiếu kỳ vọng:</strong>{" "}
+                                {file.metrics.test_cases_correct}/
+                                {file.metrics.test_cases_evaluated}
+                              </span>
+                            )}
+                          {typeof file.metrics.test_suite_score_percentage ===
+                            "number" && (
+                            <span>
+                              <strong>Điểm bộ test:</strong>{" "}
+                              {file.metrics.test_suite_score_percentage}%
+                            </span>
+                          )}
+                        </div>
+                      ) : null}
+                      {(file.metrics?.detected_standards?.length ?? 0) > 0 && (
+                        <p>
+                          <strong>Tiêu chuẩn phát hiện:</strong>{" "}
+                          {file.metrics?.detected_standards?.join(", ")}
+                        </p>
+                      )}
+                      {file.error && (
+                        <div className="file-report-issues">
+                          <span>{file.error}</span>
+                        </div>
+                      )}
+                      {(file.warnings?.length ?? 0) > 0 && (
+                        <ul className="file-report-warnings">
+                          {file.warnings?.map((warning) => (
+                            <li key={warning}>{warning}</li>
+                          ))}
+                        </ul>
+                      )}
+                    </article>
+                  ))}
+                </div>
+              </section>
+            </section>
+          ) : (
           <section
             id="multi-file-dashboard"
             className="production-dashboard multi-file-dashboard"
@@ -3265,6 +3462,7 @@ export default function Home() {
               </div>
             )}
           </section>
+          )
         )}
         </section>
 
@@ -5089,6 +5287,8 @@ export default function Home() {
             {/* AI Deep Analysis */}
             {/* -------------------------------- */}
 
+            {(result.dataset_classification?.domain !== "hardware" ||
+              result.analysis_type === "hardware_standards_test_suite") && (
             <section className="ai-deep-analysis">
 
               <div className="ai-deep-header">
@@ -5178,6 +5378,7 @@ export default function Home() {
               />
 
             </section>
+            )}
 
             {(result.custom_prompt_response ||
               result.custom_prompt_error) && (
@@ -5185,14 +5386,33 @@ export default function Home() {
                 <div className="ai-deep-header">
                   <div>
                     <div className="result-label">
-                      PHẢN HỒI THEO PROMPT RIÊNG
+                      {result.custom_prompt_used &&
+                      result.custom_prompt_used !== customPrompt.trim()
+                        ? "PHÂN TÍCH AI PHẦN CỨNG"
+                        : "PHẢN HỒI THEO PROMPT RIÊNG"}
                     </div>
-                    <h2>Phân tích theo yêu cầu của bạn</h2>
-                    <p>{customPrompt}</p>
+                    <h2>
+                      {result.custom_prompt_used &&
+                      result.custom_prompt_used !== customPrompt.trim()
+                        ? "Phân tích inventory phần cứng"
+                        : "Phân tích theo yêu cầu của bạn"}
+                    </h2>
+                    <p>
+                      {result.custom_prompt_used &&
+                      result.custom_prompt_used !== customPrompt.trim()
+                        ? "Gemini dùng hướng dẫn phân tích inventory mặc định."
+                        : result.custom_prompt_used ?? customPrompt}
+                    </p>
                   </div>
                   <div className="ai-deep-badge">
                     <span className="ai-deep-status-dot" />
-                    Gemini AI
+                    {result.ai_status === "temporarily_unavailable"
+                      ? "Gemini tạm thời không khả dụng"
+                      : result.ai_status === "not_configured"
+                        ? "Gemini chưa cấu hình"
+                        : result.ai_status === "error"
+                          ? "Lỗi dịch vụ AI"
+                          : "Gemini AI"}
                   </div>
                 </div>
                 {result.custom_prompt_response ? (

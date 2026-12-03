@@ -7132,6 +7132,169 @@ html[data-theme="dark"] .capability-icon {
   }
 }
 
+.site-help-link {
+  display: inline-flex;
+  min-height: 40px;
+  align-items: center;
+  padding: 8px 11px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  color: var(--blue-dark);
+  font-size: 14px;
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.site-help-link:hover,
+.site-help-link:focus-visible {
+  border-color: var(--blue);
+  background: var(--color-primary-soft);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.help-page {
+  min-height: calc(100vh - 60px);
+  padding: clamp(24px, 5vw, 56px) 0 64px;
+  background: var(--page-bg);
+}
+
+.help-content {
+  display: grid;
+  width: min(1080px, calc(100% - 32px));
+  gap: 24px;
+  margin: 0 auto;
+}
+
+.help-header {
+  max-width: 760px;
+}
+
+.help-header h1 {
+  margin: 8px 0;
+  color: var(--ink);
+  font-size: clamp(30px, 5vw, 44px);
+  line-height: 1.15;
+}
+
+.help-header p,
+.help-card p,
+.help-card li {
+  color: var(--ink-muted);
+  line-height: 1.65;
+}
+
+.help-header p {
+  margin: 0;
+  font-size: 18px;
+}
+
+.help-card {
+  min-width: 0;
+  padding: clamp(18px, 3vw, 28px);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+
+.help-card h2,
+.help-workflows > h2 {
+  margin: 0 0 14px;
+  color: var(--ink);
+  font-size: clamp(20px, 3vw, 26px);
+}
+
+.help-card h3 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 18px;
+}
+
+.help-card p {
+  margin: 12px 0 0;
+}
+
+.help-card strong,
+.help-reference-links a {
+  color: var(--blue-dark);
+}
+
+.help-card a,
+.help-reference-links a {
+  text-underline-offset: 3px;
+}
+
+.help-card a:focus-visible,
+.help-reference-links a:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--blue) 65%, transparent);
+  outline-offset: 3px;
+  border-radius: 3px;
+}
+
+.help-steps,
+.help-card ul {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding-left: 24px;
+}
+
+.help-workflows {
+  display: grid;
+  gap: 14px;
+}
+
+.help-workflow-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.help-workflow {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.help-workflow p {
+  flex: 1;
+  margin: 0;
+}
+
+.help-workflow a {
+  font-weight: 700;
+}
+
+.help-reference-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  padding: 0 4px;
+}
+
+.help-reference-links a {
+  font-weight: 700;
+}
+
+@media (max-width: 760px) {
+  .help-workflow-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 520px) {
+  .help-workflow-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .help-reference-links {
+    display: grid;
+    gap: 12px;
+  }
+}
+
 body {
   font-size: 17px;
   line-height: 1.6;

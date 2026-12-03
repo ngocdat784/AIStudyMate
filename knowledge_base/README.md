@@ -89,6 +89,10 @@ Hardware profiles include detected component/vendor/architecture evidence,
 observed sensor-to-device relationships, and relevant catalog relationship
 candidates. A candidate is explicitly marked as not observed: component
 co-occurrence alone does not establish a physical connection or relationship.
+System RAM attributes (`memory.system_*`) are kept separate from GPU memory
+(`memory.vram_*`); the taxonomy reports GPU memory as its own component.
+BIOS and SMBIOS versions have distinct string attributes and are never
+numerically averaged.
 
 ## Phase 4: Specialized Hardware Analyzers
 
@@ -106,7 +110,18 @@ comparable reference data. Ingestion-only hardware test-suite workbooks are
 not executed as real hardware observations. Every result includes an
 independently tracked analyzer version and the specialized-analysis
 orchestrator version; output schema version 1.1 makes the analyzer version
-mandatory.
+mandatory. Temperature observations remain separated by CPU, GPU, system
+memory, and storage sensor, with device ID, source column, raw value, and
+normalized unit retained on each observation. Device-reported warning states
+become review findings, not claims that a component has failed. SAS detection
+requires SAS-specific fields or an explicit SAS storage-interface value;
+generic inventory identifiers and interface columns are not sufficient.
+Workbook results expose source-linked evidence IDs and aggregate structured
+hardware findings and recommendations. A non-zero NVMe critical-warning
+bitfield is retained as a discrete value, not averaged; `NVMe Version` alone
+supports NVMe Base detection but does not independently establish a generic
+NVMe interface. Explicit `SMART Health Percent` values are reported per device
+and are not combined into a cross-device health average or a failure diagnosis.
 
 ## Phase 5: Cross-Domain Hardware Intelligence
 
