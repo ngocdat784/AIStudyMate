@@ -12,6 +12,7 @@ from app.services.hardware_knowledge_base import (
 
 
 HARDWARE_STANDARDS_PRIORITY = "P0"
+HARDWARE_STANDARDS_RULE_VERSION = "1.1.0"
 _CPU_STANDARD_IDS = {
     "INTEL64_IA32", "INTEL_OPT", "AMD64", "AMD_PPR", "ACPI_CPU",
     "CPUID", "ARM_ARCH", "RISCV", "SPEC_CPU",
@@ -172,6 +173,14 @@ def detect_hardware_standards(
                 for candidate in normalized_candidates
             )
         })
+        if standard["id"] == "NVME" and any(
+            re.search(r"\bnvme base\b|\bnvm express base\b", candidate)
+            for candidate in normalized_candidates
+        ):
+            matched_aliases = [
+                alias for alias in matched_aliases
+                if _normalize(alias) not in {"nvme", "nvm express"}
+            ]
         if structural_only:
             matched_aliases = []
         if matched_aliases and not evidence:
@@ -204,6 +213,9 @@ def detect_hardware_standards(
             "matched_aliases": matched_aliases,
             "evidence": evidence,
             "detected": True,
+            "claim_type": "detected_signal",
+            "compliance_status": "not_assessed",
+            "rule_version": HARDWARE_STANDARDS_RULE_VERSION,
             "evidence_validated": evidence_validated,
             "deeply_analyzed": False,
             "priority": HARDWARE_STANDARDS_PRIORITY,
@@ -255,6 +267,8 @@ def detect_hardware_standards(
                     "relation": "relevant_to_hardware_domain",
                     "detected": False,
                     "evidence_validated": False,
+                    "compliance_status": "not_assessed",
+                    "rule_version": HARDWARE_STANDARDS_RULE_VERSION,
                     "category": category,
                     "evidence": [{
                         "basis": "hardware_domain",
@@ -277,6 +291,8 @@ def detect_hardware_standards(
     return {
         "pack_id": "hardware-standards-p0",
         "priority": HARDWARE_STANDARDS_PRIORITY,
+        "rule_version": HARDWARE_STANDARDS_RULE_VERSION,
+        "detection_is_compliance_confirmation": False,
         "detected_standards": detected,
         "detected_ids": [item["id"] for item in detected],
         "related_standards": related_standards,
@@ -368,7 +384,7 @@ def _detect_structural_signatures(
         )
         matched_fields.extend(sorted(
             raw_column
-            for target, source_headers in targets_by_header.items()
+            for source_headers in targets_by_header.values()
             if any(
                 field in required_fields
                 for field in source_headers
@@ -814,15 +830,29 @@ def _detect_structural_signatures(
     nvme_fields = {
         "nvme_controller_id", "nvme_namespace_id", "nvme_nqn",
         "nvme_qualified_name", "nvme_firmware_revision", "nvme_firmware",
-        "nvme_model", "nvme_serial_number",
+        "nvme_model", "nvme_serial_number", "nvme_version",
         "nvme_capacity", "nvme_smart_log",
     }
     nvme_semantic_fields = fields_for_prefix("attributes.nvme.")
     nvme_base_semantic_fields = {
         field
         for target, source_headers in targets_by_header.items()
-        if target.startswith("attributes.nvme.")
-        and not target.startswith("attributes.nvme.mi.")
+        if target in {
+            "attributes.nvme.base.version",
+            "attributes.nvme.base.controller_identify",
+            "attributes.nvme.base.namespace_identify",
+        }
+        for field in source_headers
+    }
+    nvme_controller_semantic_fields = {
+        field
+        for target, source_headers in targets_by_header.items()
+        if target in {
+            "attributes.nvme.controller_id",
+            "attributes.nvme.namespace_id",
+            "attributes.nvme.nqn",
+            "attributes.nvme.firmware_revision",
+        }
         for field in source_headers
     }
     nvme_semantic_fields = {
@@ -835,6 +865,33 @@ def _detect_structural_signatures(
         for header in storage_interface_headers
         for raw_value in raw_values_by_header.get(header, [])
         if re.search(r"\bnvme\b", raw_value, re.I)
+    }
+    nvme_base_fields = {
+        "nvme_base",
+        "nvme_base_version",
+        "nvme_base_spec_version",
+        "nvme_base_revision",
+        "nvme_base_specification",
+        "nvm_express_base",
+        "nvm_express_base_version",
+    }
+    nvme_base_signature_fields = {
+        "nvme_controller_id",
+        "nvme_namespace_id",
+        "nvme_nqn",
+        "nvme_qualified_name",
+        "nvme_firmware_revision",
+        "nvme_controller_identify",
+        "nvme_namespace_identify",
+    }
+    nvme_base_values = {
+        raw_value
+        for values in raw_values_by_header.values()
+        for raw_value in values
+        if re.search(
+            r"\bnvme base\b|\bnvm express base\b",
+            _normalize(raw_value),
+        )
     }
     if headers & nvme_fields or nvme_semantic_fields or nvme_interface_values:
         add(
@@ -1108,14 +1165,42 @@ def _detect_structural_signatures(
     ):
         add("SMART", smart_fields | storage_semantic_fields)
 
+    nvme_base_evidence_fields = headers & nvme_base_signature_fields
+    nvme_context_identity_fields = headers & {
+        "controller_id",
+        "namespace_id",
+        "namespace_count_reported",
+        "nqn",
+        "serial_number",
+    }
+    nvme_context_base_evidence = (
+        bool(re.search(r"\bnvme\b", context_text))
+        and len(nvme_context_identity_fields) >= 2
+    )
+    nvme_base_identity_fields = (
+        nvme_base_evidence_fields
+        | nvme_controller_semantic_fields
+        | (
+            nvme_context_identity_fields
+            if nvme_context_base_evidence
+            else set()
+        )
+    )
     if (
-        headers & {
-            "nvme_controller_id", "nvme_namespace_id", "nvme_version",
-            "nvme_nqn", "nvme_firmware_revision",
-        }
+        headers & nvme_base_fields
         or nvme_base_semantic_fields
+        or nvme_base_values
+        or len(nvme_base_evidence_fields) >= 2
+        or len(nvme_controller_semantic_fields) >= 2
+        or nvme_context_base_evidence
     ):
-        add("NVME_BASE", nvme_base_semantic_fields)
+        add(
+            "NVME_BASE",
+            nvme_base_fields
+            | nvme_base_semantic_fields
+            | nvme_base_identity_fields,
+            matched_values=nvme_base_values,
+        )
     nvme_command_fields = {
         header
         for target, source_headers in targets_by_header.items()

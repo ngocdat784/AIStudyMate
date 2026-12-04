@@ -14,6 +14,21 @@ from app.services.universal_file_intelligence import parse_universal_file
 
 
 class UniversalFileIntelligenceTests(unittest.TestCase):
+    def test_csv_preserves_non_value_statuses_and_zero(self):
+        result = parse_universal_file(
+            "hardware_status.csv",
+            (
+                b"Device ID,Health Status,Reading\n"
+                b"HW-001,N/A,0\n"
+                b"HW-002,not measured,0\n"
+            ),
+        )
+
+        records = result["frames"][0]["records"]
+        self.assertEqual(records[0]["Health Status"], "N/A")
+        self.assertEqual(records[0]["Reading"], "0")
+        self.assertEqual(records[1]["Health Status"], "not measured")
+
     def test_json_nested_array_is_flattened_without_losing_values(self):
         content = json.dumps({
             "system": {"name": "HW-01"},
@@ -335,10 +350,21 @@ class UniversalFileIntelligenceTests(unittest.TestCase):
             [record["unit_normalized"] for record in records],
             ["Cel", "V", "Cel", "GiBy", "MHz", "rpm"],
         )
+        self.assertEqual(
+            [record["normalized_unit"] for record in records],
+            ["Cel", "V", "Cel", "By", "Hz", "rpm"],
+        )
         self.assertTrue(all(
             record["unit_compatibility"] == "compatible"
             for record in records
         ))
+        self.assertTrue(all(
+            record["unit_normalization_status"] == "normalized"
+            for record in records
+        ))
+        self.assertTrue(records[3]["conversion_applied"])
+        self.assertEqual(records[3]["normalized_unit"], "By")
+        self.assertEqual(records[4]["normalized_value"], 2_800_000_000)
         self.assertEqual(
             [record["attributes"]["hardware.device_label"] for record in records],
             [

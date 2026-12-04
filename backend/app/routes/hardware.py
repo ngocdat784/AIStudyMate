@@ -47,7 +47,10 @@ from app.services.monitoring_auth import (
     require_roles,
 )
 from app.services.api_rate_limit import rate_limit_dependency
-from app.services.analysis_history_service import create_analysis_history
+from app.services.analysis_history_service import (
+    create_analysis_history,
+    prepare_analysis_history_payload,
+)
 from app.services.analysis_readiness_service import (
     classify_analysis_dataset,
     ensure_analysis_ready,
@@ -64,6 +67,7 @@ from app.services.hardware_ai_service import (
 from app.services.hardware_service import (
     DEFAULT_HARDWARE_INVENTORY_PROMPT,
     analyze_hardware_dataframe,
+    compare_hardware_inventory_models,
     compare_hardware_models,
     find_column,
     generate_hardware_ai_response,
@@ -129,8 +133,8 @@ class HardwareReportExportRequest(BaseModel):
     payload: dict[str, Any]
 
 logger = logging.getLogger(__name__)
-HARDWARE_ANALYSIS_ORCHESTRATOR_VERSION = "1.0.0"
-HARDWARE_ANALYSIS_CONTRACT_VERSION = "1.0.0"
+HARDWARE_ANALYSIS_ORCHESTRATOR_VERSION = "1.1.0"
+HARDWARE_ANALYSIS_CONTRACT_VERSION = "1.1.0"
 HARDWARE_ANALYSIS_CONTEXT_SCHEMA = load_knowledge_json(
     "schemas/hardware_analysis_context_schema.json"
 )
@@ -286,6 +290,8 @@ def _read_csv_robust(content: bytes) -> pd.DataFrame:
                         engine="python",
                         dtype=object,
                         quoting=quoting,
+                        keep_default_na=False,
+                        na_values=[""],
                         nrows=MAX_HARDWARE_ROWS + 1,
                     )
                 except (pd.errors.ParserError, ValueError) as error:
@@ -314,6 +320,8 @@ def _read_csv_robust(content: bytes) -> pd.DataFrame:
                     io.StringIO("\n".join(table_lines)),
                     dtype=object,
                     engine="python",
+                    keep_default_na=False,
+                    na_values=[""],
                     nrows=MAX_HARDWARE_ROWS + 1,
                 )
             except (pd.errors.ParserError, ValueError) as error:
@@ -574,6 +582,8 @@ def _parse_hardware_content(
                     excel,
                     sheet_name=sheet_name,
                     engine="openpyxl",
+                    keep_default_na=False,
+                    na_values=[""],
                     nrows=MAX_HARDWARE_ROWS + 1 - total_rows,
                 )
                 if sheet_dataframe.empty:
@@ -684,7 +694,18 @@ def _save_hardware_history_safely(
 ) -> int | None:
     """Save analysis history without breaking a successful analysis response."""
     try:
-        encoded_result = jsonable_encoder(result_data)
+        (
+            canonical_analysis_type,
+            recorded_algorithm_version,
+            normalized_result_data,
+            collected_evidence,
+        ) = prepare_analysis_history_payload(
+            analysis_type=analysis_type,
+            result_data=result_data,
+            algorithm_version=algorithm_version,
+            evidence=result_data.get("evidence"),
+        )
+        encoded_result = jsonable_encoder(normalized_result_data)
         summary_value = encoded_result.get("summary")
         summary = (
             summary_value
@@ -693,16 +714,16 @@ def _save_hardware_history_safely(
         )
         history = create_analysis_history(
             db,
-            analysis_type=analysis_type,
+            analysis_type=canonical_analysis_type,
             title=title,
             summary=summary,
             source_filename=source_filename,
             dataset_id=dataset_id,
             plant_id=plant_id,
             source_file_sha256=source_file_sha256,
-            algorithm_version=algorithm_version,
+            algorithm_version=recorded_algorithm_version,
             ai_status=encoded_result.get("ai_status"),
-            evidence=encoded_result.get("evidence"),
+            evidence=collected_evidence,
             result_data=encoded_result,
             creator_user_id=creator_user_id,
         )
@@ -753,24 +774,20 @@ def _build_hardware_analysis_context(
         if isinstance(specialized, dict)
         else {}
     )
+    rule_versions = (
+        dict(specialized.get("analyzer_rule_versions", {}))
+        if isinstance(specialized, dict)
+        and isinstance(specialized.get("analyzer_rule_versions"), dict)
+        else {}
+    )
+    standards = result_data.get("hardware_standards")
+    if isinstance(standards, dict) and standards.get("rule_version"):
+        rule_versions["hardware_standards"] = standards["rule_version"]
+    profile = result_data.get("hardware_profile")
+    if isinstance(profile, dict) and isinstance(profile.get("rule_versions"), dict):
+        rule_versions.update(profile["rule_versions"])
     evidence = result_data.get("evidence")
     evidence_reference_count = len(evidence) if isinstance(evidence, list) else 0
-    if isinstance(specialized, dict):
-        evidence_reference_count += sum(
-            len(analyzer.get("evidence", []))
-            for analyzer in specialized.get("analyzers", [])
-            if isinstance(analyzer, dict)
-            and isinstance(analyzer.get("evidence"), list)
-        )
-    telemetry = result_data.get("telemetry")
-    if isinstance(telemetry, dict):
-        telemetry_records = telemetry.get("records")
-        if isinstance(telemetry_records, list):
-            evidence_reference_count += sum(
-                record.get("source_row") is not None
-                for record in telemetry_records
-                if isinstance(record, dict)
-            )
     return {
         "contract_version": HARDWARE_ANALYSIS_CONTRACT_VERSION,
         "run_id": str(uuid4()),
@@ -802,6 +819,10 @@ def _build_hardware_analysis_context(
         "pipeline": {
             "stages": executed_stages,
             "analyzer_versions": analyzer_versions,
+            "rule_versions": rule_versions,
+            "rule_version_status": (
+                "recorded" if rule_versions else "not_recorded"
+            ),
             "ai_status": result_data.get("ai_status", "not_reported"),
             "evidence_reference_count": evidence_reference_count,
         },
@@ -1243,9 +1264,21 @@ def process_hardware_analysis_job(job_id: str) -> None:
                 return
 
             encoded_result = jsonable_encoder(response)
+            (
+                canonical_analysis_type,
+                recorded_algorithm_version,
+                encoded_result,
+                collected_evidence,
+            ) = prepare_analysis_history_payload(
+                analysis_type="hardware_analysis",
+                result_data=encoded_result,
+                algorithm_version="hardware-analysis-v1",
+                evidence=encoded_result.get("evidence"),
+            )
+            response = encoded_result
             summary_value = encoded_result.get("summary")
             history = AnalysisHistory(
-                analysis_type="hardware_analysis",
+                analysis_type=canonical_analysis_type,
                 title="Phân tích dữ liệu phần cứng",
                 summary=summary_value if isinstance(summary_value, str) else None,
                 source_filename=filename,
@@ -1253,9 +1286,9 @@ def process_hardware_analysis_job(job_id: str) -> None:
                 creator_user_id=owner_user_id,
                 plant_id=plant_id,
                 source_file_sha256=source_sha256,
-                algorithm_version="hardware-analysis-v1",
+                algorithm_version=recorded_algorithm_version,
                 ai_status=encoded_result.get("ai_status"),
-                evidence=encoded_result.get("evidence"),
+                evidence=collected_evidence,
             )
             db.add(history)
             db.flush()
@@ -1302,15 +1335,23 @@ async def compare_hardware(
     user: AlertUser = Depends(get_current_user),
 ):
     try:
-        if model_names is not None:
-            if model_a is not None or model_b is not None:
+        normalized_model_a = (model_a or "").strip()
+        normalized_model_b = (model_b or "").strip()
+        normalized_model_names = [
+            model.strip()
+            for model in (model_names or [])
+            if model.strip()
+        ]
+
+        if normalized_model_names:
+            if normalized_model_a or normalized_model_b:
                 raise HTTPException(
                     status_code=422,
                     detail="Gửi danh sách model_names hoặc cặp model_a/model_b, không gửi đồng thời.",
                 )
-            selected_models = model_names
-        elif model_a is not None and model_b is not None:
-            selected_models = [model_a, model_b]
+            selected_models = normalized_model_names
+        elif normalized_model_a and normalized_model_b:
+            selected_models = [normalized_model_a, normalized_model_b]
         else:
             raise HTTPException(
                 status_code=422,
@@ -1318,35 +1359,50 @@ async def compare_hardware(
             )
 
         dataframe = await _read_hardware_upload(file)
+        is_inventory_comparison = find_column(dataframe, "production") is None
         try:
-            comparison = await run_in_threadpool(
-                compare_hardware_models,
-                dataframe,
-                selected_models,
-            )
+            if is_inventory_comparison:
+                comparison = await run_in_threadpool(
+                    compare_hardware_inventory_models,
+                    dataframe,
+                    selected_models,
+                )
+                comparison["ai_analysis"] = None
+                comparison["ai_status"] = "not_requested"
+            else:
+                comparison = await run_in_threadpool(
+                    compare_hardware_models,
+                    dataframe,
+                    selected_models,
+                )
         except ValueError as error:
             raise HTTPException(
                 status_code=422,
                 detail=str(error),
             ) from error
 
-        try:
-            comparison["ai_analysis"] = await run_in_threadpool(
-                analyze_hardware_comparison,
-                comparison,
-            )
-            comparison["ai_status"] = "available"
-        except Exception:
-            logger.exception("Hardware comparison AI analysis failed")
-            comparison["ai_analysis"] = None
-            comparison["ai_status"] = "unavailable"
-            comparison["ai_error"] = AI_UNAVAILABLE_MESSAGE
+        if not is_inventory_comparison:
+            try:
+                comparison["ai_analysis"] = await run_in_threadpool(
+                    analyze_hardware_comparison,
+                    comparison,
+                )
+                comparison["ai_status"] = "available"
+            except Exception:
+                logger.exception("Hardware comparison AI analysis failed")
+                comparison["ai_analysis"] = None
+                comparison["ai_status"] = "unavailable"
+                comparison["ai_error"] = AI_UNAVAILABLE_MESSAGE
 
         _save_hardware_history_safely(
             db,
             creator_user_id=user.id,
             source_file_sha256=_upload_sha256(file),
-            analysis_type="hardware_comparison",
+            analysis_type=(
+                "hardware_inventory_comparison"
+                if is_inventory_comparison
+                else "hardware_comparison"
+            ),
             title=f"So sánh {len(selected_models)} model phần cứng",
             source_filename=file.filename,
             result_data=comparison,

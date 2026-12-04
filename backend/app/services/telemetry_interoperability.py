@@ -13,6 +13,7 @@ from app.services.hardware_knowledge_base import (
     load_knowledge_json,
     normalize_unit_label,
 )
+from app.services.hardware_measurement_intelligence import normalize_measurement
 
 
 def _normalize_metric_name(value: Any) -> str:
@@ -26,12 +27,6 @@ _METRIC_ALIASES = {
     _normalize_metric_name(alias): item
     for item in _METRIC_REGISTRY
     for alias in [item["canonical_metric"], *item["aliases"]]
-}
-_UNIT_DICTIONARY = load_knowledge_json("dictionaries/unit_dictionary.json")
-_UNIT_DIMENSIONS = {
-    canonical.casefold(): dimension
-    for dimension, units in _UNIT_DICTIONARY["normalization"].items()
-    for canonical in units
 }
 _METRIC_UNIT_DIMENSIONS = {
     "temperature": "temperature",
@@ -263,25 +258,35 @@ def normalize_telemetry_frames(
                 if unit_column
                 else None
             )
-            normalized_unit = normalize_unit_label(raw_unit)
-            unit_dimension = (
-                _UNIT_DIMENSIONS.get(normalized_unit.casefold())
-                if normalized_unit
-                else None
-            )
             expected_unit_dimension = (
                 _METRIC_UNIT_DIMENSIONS.get(metric["canonical_metric"])
                 if metric
                 else None
             )
+            measurement = normalize_measurement(
+                raw_value,
+                raw_unit,
+                expected_dimension=expected_unit_dimension,
+            )
+            try:
+                display_unit = normalize_unit_label(raw_unit)
+            except ValueError:
+                display_unit = None
+            unit_dimension = measurement["unit_dimension"]
+            unit_normalization_status = {
+                "normalized": "normalized",
+                "missing_unit": "missing",
+                "ambiguous_unit": "ambiguous",
+                "conflicting_units": "ambiguous",
+                "unsupported_unit": "unsupported",
+                "incompatible_unit": "incompatible",
+                "invalid_conversion": "incompatible",
+                "invalid_numeric": "invalid",
+            }.get(measurement["status"], "unsupported")
             unit_compatibility = (
                 "unknown"
                 if not unit_dimension or not expected_unit_dimension
-                else (
-                    "compatible"
-                    if unit_dimension == expected_unit_dimension
-                    else "incompatible"
-                )
+                else measurement["unit_compatibility"]
             )
             metric_attributes = (
                 _attributes(row[attributes_column])
@@ -315,8 +320,18 @@ def normalize_telemetry_frames(
                 "canonical_attribute": metric["attribute"] if metric else None,
                 "value_raw": raw_value,
                 "numeric_value": _as_number(raw_value),
+                "normalized_value": measurement["normalized_value"],
+                "conversion_applied": measurement["conversion_applied"],
+                "conversion_method": measurement["conversion_method"],
+                "conversion_rule_id": measurement["conversion_rule_id"],
+                "conversion_rule_version": measurement[
+                    "conversion_rule_version"
+                ],
+                "unit_dimension": unit_dimension,
                 "unit_raw": raw_unit,
-                "unit_normalized": normalized_unit,
+                "unit_normalized": display_unit,
+                "normalized_unit": measurement["normalized_unit"],
+                "unit_normalization_status": unit_normalization_status,
                 "unit_compatibility": unit_compatibility,
                 "timestamp_raw": (
                     _json_value(row[timestamp_column])

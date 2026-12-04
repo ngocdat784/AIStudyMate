@@ -1,9 +1,10 @@
 {
-  "version": "1.3.1",
+  "version": "1.4.0",
   "normalization": {
     "temperature": {
       "Cel": ["c", "°c", "degc", "deg c", "deg celsius", "celsius", "degree c", "degrees c"],
-      "[degF]": ["f", "°f", "degf", "fahrenheit"]
+      "[degF]": ["f", "°f", "degf", "deg f", "degree f", "degrees f", "fahrenheit"],
+      "K": ["kelvin"]
     },
     "information": {
       "By": ["byte", "bytes", "b"],
@@ -46,8 +47,13 @@
     },
     "data_rate": {
       "GT/s": ["gt/s", "gigatransfers/s"],
-      "Gb/s": ["gb/s", "gbit/s", "gigabits/s"],
-      "MB/s": ["mb/s", "mbyte/s", "megabytes/s"],
+      "Gb/s": ["gbit/s", "gigabits/s"],
+      "Mb/s": ["mbit/s", "megabits/s"],
+      "MB/s": ["mbyte/s", "megabytes/s"],
+      "GB/s": ["gbyte/s", "gigabytes/s"],
+      "MiB/s": ["mebibytes/s"],
+      "GiB/s": ["gibibytes/s"],
+      "B/s": ["byte/s", "bytes/s"],
       "MT/s": ["mt/s", "megatransfers/s"]
     },
     "voltage": {
@@ -64,5 +70,83 @@
       "h": ["h", "hr", "hour", "hours"]
     }
   },
-  "policy": "Unit labels can be normalized for display. Do not convert numeric values without an explicit source-unit and conversion rule."
+  "conversion_rules": {
+    "base_units": {
+      "temperature": "Cel",
+      "information": "By",
+      "frequency": "Hz",
+      "power": "W",
+      "current": "A",
+      "energy": "J",
+      "percentage": "%",
+      "rotation": "rpm",
+      "voltage": "V",
+      "time": "s"
+    },
+    "temperature": {
+      "Cel": {"scale": 1, "offset": 0, "base_unit": "Cel"},
+      "[degF]": {"scale": 0.5555555555555556, "offset": -17.77777777777778, "base_unit": "Cel"},
+      "K": {"scale": 1, "offset": -273.15, "base_unit": "Cel"}
+    },
+    "information": {
+      "By": {"scale": 1, "base_unit": "By"},
+      "kBy": {"scale": 1000, "base_unit": "By"},
+      "MBy": {"scale": 1000000, "base_unit": "By"},
+      "GBy": {"scale": 1000000000, "base_unit": "By"},
+      "TBy": {"scale": 1000000000000, "base_unit": "By"},
+      "KiBy": {"scale": 1024, "base_unit": "By"},
+      "MiBy": {"scale": 1048576, "base_unit": "By"},
+      "GiBy": {"scale": 1073741824, "base_unit": "By"},
+      "TiBy": {"scale": 1099511627776, "base_unit": "By"}
+    },
+    "frequency": {
+      "Hz": {"scale": 1, "base_unit": "Hz"},
+      "kHz": {"scale": 1000, "base_unit": "Hz"},
+      "MHz": {"scale": 1000000, "base_unit": "Hz"},
+      "GHz": {"scale": 1000000000, "base_unit": "Hz"}
+    },
+    "power": {
+      "W": {"scale": 1, "base_unit": "W"},
+      "mW": {"scale": 0.001, "base_unit": "W"},
+      "kW": {"scale": 1000, "base_unit": "W"}
+    },
+    "current": {
+      "A": {"scale": 1, "base_unit": "A"},
+      "mA": {"scale": 0.001, "base_unit": "A"}
+    },
+    "energy": {
+      "Wh": {"scale": 3600, "base_unit": "J"},
+      "kWh": {"scale": 3600000, "base_unit": "J"},
+      "mWh": {"scale": 3.6, "base_unit": "J"},
+      "J": {"scale": 1, "base_unit": "J"},
+      "kJ": {"scale": 1000, "base_unit": "J"}
+    },
+    "percentage": {
+      "%": {"scale": 1, "base_unit": "%"}
+    },
+    "rotation": {
+      "rpm": {"scale": 1, "base_unit": "rpm"}
+    },
+    "voltage": {
+      "V": {"scale": 1, "base_unit": "V"},
+      "mV": {"scale": 0.001, "base_unit": "V"}
+    },
+    "time": {
+      "s": {"scale": 1, "base_unit": "s"},
+      "ms": {"scale": 0.001, "base_unit": "s"},
+      "min": {"scale": 60, "base_unit": "s"},
+      "h": {"scale": 3600, "base_unit": "s"}
+    },
+    "data_rate": {
+      "GT/s": {"scale": 1000, "base_unit": "MT/s"},
+      "Gb/s": {"scale": 125000000, "base_unit": "B/s"},
+      "Mb/s": {"scale": 125000, "base_unit": "B/s"},
+      "MB/s": {"scale": 1000000, "base_unit": "B/s"},
+      "GB/s": {"scale": 1000000000, "base_unit": "B/s"},
+      "MiB/s": {"scale": 1048576, "base_unit": "B/s"},
+      "GiB/s": {"scale": 1073741824, "base_unit": "B/s"},
+      "B/s": {"scale": 1, "base_unit": "B/s"}
+    }
+  },
+  "policy": "Normalize values only when the source unit is explicit and a matching conversion rule exists. Preserve raw value and unit; never infer a conversion from the attribute name alone."
 }

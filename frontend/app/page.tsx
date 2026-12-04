@@ -714,7 +714,8 @@ type ComparedModel = {
   invalid_rows_excluded: number;
 };
 
-type HardwareComparison = {
+type ProductionHardwareComparison = {
+  analysis_type?: "hardware_comparison";
   models: {
     model_a: ComparedModel;
     model_b: ComparedModel;
@@ -748,12 +749,59 @@ type HardwareComparison = {
   ai_error?: string;
 };
 
+type HardwareInventoryComparison = {
+  analysis_type: "hardware_inventory_comparison";
+  comparison_scope: string;
+  model_column: string;
+  selected_models: string[];
+  model_results: Array<{
+    name: string;
+    record_count: number;
+    records: Array<{
+      source_row: number;
+      attributes: Record<string, unknown>;
+    }>;
+  }>;
+  comparisons: Array<{
+    model_a: string;
+    model_b: string;
+    differences: Array<{
+      attribute: string;
+      model_a_values: unknown[];
+      model_b_values: unknown[];
+    }>;
+  }>;
+  summary: string;
+  limitations: string[];
+  ai_analysis: null;
+  ai_status: "not_requested";
+};
+
+type HardwareComparison =
+  | ProductionHardwareComparison
+  | HardwareInventoryComparison;
+
 function isHardwareComparison(value: unknown): value is HardwareComparison {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return false;
   }
 
+  if (
+    "analysis_type" in value &&
+    value.analysis_type === "hardware_inventory_comparison"
+  ) {
+    return (
+      "model_results" in value &&
+      Array.isArray(value.model_results) &&
+      "comparisons" in value &&
+      Array.isArray(value.comparisons) &&
+      "model_column" in value &&
+      typeof value.model_column === "string"
+    );
+  }
+
   return (
+    "models" in value &&
     "model_results" in value &&
     Array.isArray(value.model_results) &&
     "comparisons" in value &&
@@ -1404,6 +1452,7 @@ export default function Home() {
     useState("");
 
   const [selectedModels, setSelectedModels] = useState<string[]>([]);
+  const [manualComparisonModels, setManualComparisonModels] = useState("");
   const [comparisonPage, setComparisonPage] = useState(0);
 
   const [comparison, setComparison] =
@@ -1601,6 +1650,7 @@ export default function Home() {
     setComparison(null);
     setComparisonPage(0);
     setSelectedModels([]);
+    setManualComparisonModels("");
     setError("");
     setComparisonError("");
   };
@@ -2016,7 +2066,7 @@ export default function Home() {
     }
   };
 
-  const handleCompare = async () => {
+  const handleCompare = async (modelsToCompare = selectedModels) => {
     if (!selectedFile) {
       setComparisonError(
         "Vui lòng chọn file dữ liệu để so sánh model."
@@ -2024,13 +2074,8 @@ export default function Home() {
       return;
     }
 
-    if (selectedModels.length < 2) {
+    if (modelsToCompare.length < 2) {
       setComparisonError("Vui lòng chọn ít nhất hai model.");
-      return;
-    }
-
-    if (selectedModels.length > comparisonModels.length) {
-      setComparisonError("Số model chọn vượt quá số model trong file phân tích.");
       return;
     }
 
@@ -2042,7 +2087,7 @@ export default function Home() {
     try {
       const formData = new FormData();
       formData.append("file", selectedFile);
-      selectedModels.forEach((model) =>
+      modelsToCompare.forEach((model) =>
         formData.append("model_names", model)
       );
 
@@ -2235,6 +2280,7 @@ export default function Home() {
     setExportError("");
     setComparison(null);
     setSelectedModels([]);
+    setManualComparisonModels("");
     setError("");
     setComparisonError("");
 
@@ -2316,13 +2362,27 @@ export default function Home() {
       )
     : [];
 
+  const isHardwareAnalysis = Boolean(
+    result?.analysis_type === "hardware" ||
+      result?.analysis_type?.startsWith("hardware_")
+  );
+  const hardwareModelColumns = isHardwareAnalysis
+    ? result?.hardware_profile?.raw_columns.filter((column) =>
+        column.toLowerCase().includes("model")
+      ) ?? []
+    : [];
+  const productionComparison =
+    comparison?.analysis_type === "hardware_inventory_comparison"
+      ? null
+      : comparison;
+
   const comparisonMetrics: Array<{
     key: string;
     label: string;
     unit: string;
-    differenceKey: keyof HardwareComparison["differences"];
+    differenceKey: keyof ProductionHardwareComparison["differences"];
     getValue: (model: ComparedModel) => number | null;
-  }> = comparison
+  }> = productionComparison
     ? [
         {
           key: "production",
@@ -2358,16 +2418,19 @@ export default function Home() {
   const comparisonByModel = useMemo(
       () =>
         new Map(
-          (comparison?.comparisons ?? []).map((item) => [item.model_b, item])
+          (productionComparison?.comparisons ?? []).map((item) => [
+            item.model_b,
+            item,
+          ])
         ),
-      [comparison]
+      [productionComparison]
   );
   const comparisonPageSize = 50;
-  const comparisonPageCount = comparison
-      ? Math.ceil(comparison.model_results.length / comparisonPageSize)
+  const comparisonPageCount = productionComparison
+      ? Math.ceil(productionComparison.model_results.length / comparisonPageSize)
       : 0;
-  const comparisonPageModels = comparison
-      ? comparison.model_results.slice(
+  const comparisonPageModels = productionComparison
+      ? productionComparison.model_results.slice(
           comparisonPage * comparisonPageSize,
           (comparisonPage + 1) * comparisonPageSize
         )
@@ -4628,247 +4691,395 @@ export default function Home() {
                   <span>02</span>
                   <h3>So sánh model</h3>
                 </div>
-                <p>Compare model KPIs</p>
+                <p>So sánh KPI sản xuất hoặc thông số inventory</p>
               </div>
 
-              {comparisonModels.length < 2 ? (
-                <p className="comparison-empty">
-                  {!comparisonModels.length
-                    ? "Không tìm thấy dữ liệu model hợp lệ trong dataset."
-                    : "Cần ít nhất hai model có dữ liệu hợp lệ để so sánh."}
+              {comparisonModels.length < 2 &&
+                hardwareModelColumns.length === 0 && (
+                  <p className="comparison-empty">
+                    {!comparisonModels.length
+                      ? "Không tìm thấy dữ liệu model hợp lệ trong dataset."
+                      : "Cần ít nhất hai model có dữ liệu hợp lệ để so sánh."}
+                  </p>
+                )}
+
+              {comparisonModels.length >= 2 && (
+                <div className="comparison-controls">
+                  <fieldset className="comparison-model-options">
+                    <legend>
+                      Chọn model cần so sánh ({selectedModels.length}/
+                      {comparisonModels.length})
+                    </legend>
+                    {comparisonModels.map((model) => (
+                      <label key={model}>
+                        <input
+                          type="checkbox"
+                          checked={selectedModels.includes(model)}
+                          onChange={(event) => {
+                            setSelectedModels((current) =>
+                              event.target.checked
+                                ? [...current, model]
+                                : current.filter((item) => item !== model)
+                            );
+                            setComparison(null);
+                            setComparisonPage(0);
+                            setComparisonError("");
+                          }}
+                        />
+                        <span>{model}</span>
+                      </label>
+                    ))}
+                  </fieldset>
+                  <button
+                    type="button"
+                    className="comparison-button"
+                    onClick={() => void handleCompare()}
+                    disabled={comparisonLoading || selectedModels.length < 2}
+                  >
+                    {comparisonLoading
+                      ? "Đang so sánh..."
+                      : `So sánh ${selectedModels.length} model`}
+                  </button>
+                </div>
+              )}
+
+              {hardwareModelColumns.length > 0 && (
+                <div className="comparison-controls">
+                  <label className="comparison-model-options">
+                    <span>
+                      So sánh thông số phần cứng. Nhập tên chính xác từ cột
+                      model trong file ({hardwareModelColumns.join(", ")}).
+                    </span>
+                    <textarea
+                      value={manualComparisonModels}
+                      onChange={(event) => {
+                        setManualComparisonModels(event.target.value);
+                        setComparison(null);
+                        setComparisonPage(0);
+                        setComparisonError("");
+                      }}
+                      rows={3}
+                      placeholder={"Xeon W5-2455X\nXeon W3-2435"}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    className="comparison-button"
+                    disabled={comparisonLoading}
+                    onClick={() => {
+                      const requestedModels = manualComparisonModels
+                        .split(/[\n,]/)
+                        .map((model) => model.trim())
+                        .filter(Boolean);
+                      setSelectedModels(requestedModels);
+                      void handleCompare(requestedModels);
+                    }}
+                  >
+                    So sánh thông số
+                  </button>
+                </div>
+              )}
+
+              {selectedModels.length < 2 && comparisonModels.length >= 2 && (
+                <p className="comparison-hint">
+                  Chọn ít nhất hai model; số lượng tối đa bằng số model có
+                  trong file phân tích.
                 </p>
-              ) : (
-                <>
-                  <div className="comparison-controls">
-                    <fieldset className="comparison-model-options">
-                      <legend>
-                        Chọn model cần so sánh ({selectedModels.length}/
-                        {comparisonModels.length})
-                      </legend>
-                      {comparisonModels.map((model) => (
-                        <label key={model}>
-                          <input
-                            type="checkbox"
-                            checked={selectedModels.includes(model)}
-                            onChange={(event) => {
-                              setSelectedModels((current) =>
-                                event.target.checked
-                                  ? [...current, model]
-                                  : current.filter((item) => item !== model)
-                              );
-                              setComparison(null);
-                              setComparisonPage(0);
-                              setComparisonError("");
-                            }}
-                          />
-                          <span>{model}</span>
-                        </label>
+              )}
+
+              {comparisonError && (
+                <div className="error-box comparison-error">
+                  <strong>Không thể so sánh</strong>
+                  <span>{comparisonError}</span>
+                </div>
+              )}
+
+              {comparisonLoading && (
+                <div
+                  className="comparison-loading"
+                  role="status"
+                  aria-live="polite"
+                >
+                  <span className="spinner" />
+                  Đang đối chiếu dữ liệu và tạo nhận xét nếu phù hợp...
+                </div>
+              )}
+
+              {comparison && !comparisonLoading && (
+                comparison.analysis_type === "hardware_inventory_comparison" ? (
+                  <>
+                    <div className="comparison-conclusion">
+                      <strong>
+                        So sánh thông số {comparison.comparison_scope}
+                      </strong>
+                      <p>
+                        {comparison.summary} Cột model:{" "}
+                        {comparison.model_column}.
+                      </p>
+                    </div>
+
+                    <div className="comparison-chart">
+                      {comparison.model_results.map((model) => (
+                        <div
+                          className="comparison-chart-metric"
+                          key={model.name}
+                        >
+                          <div className="comparison-chart-title">
+                            <strong>
+                              {model.name} · {model.record_count} bản ghi
+                            </strong>
+                          </div>
+                          {model.records.map((record) => (
+                            <div
+                              className="comparison-bar-row"
+                              key={record.source_row}
+                            >
+                              <span>Dòng nguồn {record.source_row}</span>
+                              <div>
+                                {Object.entries(record.attributes).map(
+                                  ([attribute, value]) => (
+                                    <div key={attribute}>
+                                      <strong>{attribute}: </strong>
+                                      {value === null || value === undefined
+                                        ? "Không có dữ liệu"
+                                        : String(value)}
+                                    </div>
+                                  )
+                                )}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
                       ))}
-                    </fieldset>
-                    <button
-                      type="button"
-                      className="comparison-button"
-                      onClick={handleCompare}
-                      disabled={comparisonLoading || selectedModels.length < 2}
-                    >
-                      {comparisonLoading
-                        ? "Đang so sánh..."
-                        : `So sánh ${selectedModels.length} model`}
-                    </button>
-                  </div>
-
-                  {selectedModels.length < 2 && (
-                    <p className="comparison-hint">
-                      Chọn ít nhất hai model; số lượng tối đa bằng số model có
-                      trong file phân tích.
-                    </p>
-                  )}
-
-                  {comparisonError && (
-                    <div className="error-box comparison-error">
-                      <strong>Không thể so sánh</strong>
-                      <span>{comparisonError}</span>
                     </div>
-                  )}
 
-                  {comparisonLoading && (
-                    <div
-                      className="comparison-loading"
-                      role="status"
-                      aria-live="polite"
-                    >
-                      <span className="spinner" />
-                      Đang tính KPI và tạo nhận xét AI...
-                    </div>
-                  )}
-
-                  {comparison && !comparisonLoading && (
-                    <>
-                      <div className="comparison-conclusion">
-                        <strong>
-                          {comparison.rate_comparison_status ===
-                          "insufficient_production"
-                            ? "Chưa thể so sánh tỷ lệ lỗi của tất cả model"
-                            : comparison.higher_defect_rate_model
-                              ? `${comparison.higher_defect_rate_model} có tỷ lệ lỗi cao nhất`
-                              : "Tỷ lệ lỗi của các model bằng nhau"}
-                        </strong>
-                        <p>
-                          {comparison.rate_comparison_status ===
-                          "insufficient_production"
-                            ? "Production bằng 0 ở ít nhất một model nên không thể so sánh đầy đủ tỷ lệ lỗi."
-                            : `Các chênh lệch tỷ lệ lỗi được tính so với model mốc ${comparison.model_results[0].name} và hiển thị bên dưới.`}
+                    {comparison.comparisons.map((pair) => (
+                      <div
+                        className="comparison-chart-metric"
+                        key={`${pair.model_a}-${pair.model_b}`}
+                      >
+                        <div className="comparison-chart-title">
+                          <strong>
+                            {pair.model_a} ↔ {pair.model_b}
+                          </strong>
+                        </div>
+                        {pair.differences.length ? (
+                          <div>
+                            {pair.differences.map((difference) => (
+                              <div
+                                className="comparison-bar-row"
+                                key={difference.attribute}
+                              >
+                                <span>{difference.attribute}</span>
+                                <strong>
+                                  {pair.model_a}:{" "}
+                                  {difference.model_a_values.length
+                                  ? difference.model_a_values
+                                      .map(String)
+                                      .join(", ")
+                                    : "Không có dữ liệu"}
+                                  <br />
+                                  {pair.model_b}:{" "}
+                                  {difference.model_b_values.length
+                                  ? difference.model_b_values
+                                      .map(String)
+                                      .join(", ")
+                                    : "Không có dữ liệu"}
+                                </strong>
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <p className="comparison-hint">
+                            Không có khác biệt xác định được từ các thuộc tính
+                            có dữ liệu.
+                          </p>
+                        )}
+                        <p className="comparison-hint">
+                          Dòng nguồn:{" "}
+                          {comparison.model_results
+                            .filter((model) =>
+                              model.name === pair.model_a ||
+                              model.name === pair.model_b
+                            )
+                            .map(
+                              (model) =>
+                                `${model.name}: ${model.records
+                                  .map((record) => record.source_row)
+                                  .join(", ")}`
+                            )
+                            .join(" · ")}
                         </p>
                       </div>
+                    ))}
 
-                      <div className="comparison-chart">
-                        {comparisonMetrics.map((metric) => {
-                          const maxValue = comparison.model_results.reduce(
-                            (maximum, model) =>
-                              Math.max(
-                                maximum,
-                                metric.getValue(model) || 0
-                              ),
-                            1
-                          );
+                    <ul className="comparison-hint">
+                      {comparison.limitations.map((limitation) => (
+                        <li key={limitation}>{limitation}</li>
+                      ))}
+                    </ul>
+                  </>
+                ) : (
+                  <>
+                    <div className="comparison-conclusion">
+                      <strong>
+                        {comparison.rate_comparison_status ===
+                        "insufficient_production"
+                          ? "Chưa thể so sánh tỷ lệ lỗi của tất cả model"
+                          : comparison.higher_defect_rate_model
+                            ? `${comparison.higher_defect_rate_model} có tỷ lệ lỗi cao nhất`
+                            : "Tỷ lệ lỗi của các model bằng nhau"}
+                      </strong>
+                      <p>
+                        {comparison.rate_comparison_status ===
+                        "insufficient_production"
+                          ? "Production bằng 0 ở ít nhất một model nên không thể so sánh đầy đủ tỷ lệ lỗi."
+                          : `Các chênh lệch tỷ lệ lỗi được tính so với model mốc ${comparison.model_results[0].name} và hiển thị bên dưới.`}
+                      </p>
+                    </div>
 
-                          return (
-                            <div
-                              className="comparison-chart-metric"
-                              key={metric.key}
-                            >
-                              <div className="comparison-chart-title">
-                                <strong>{metric.label}</strong>
-                                <span>Giá trị và chênh lệch so với model đầu tiên</span>
-                              </div>
-                              {comparisonPageModels.map((model, pageIndex) => {
-                                const index =
-                                  comparisonPage * comparisonPageSize +
-                                  pageIndex;
-                                const value = metric.getValue(model);
-                                const numericValue = value || 0;
-                                const compared = comparisonByModel.get(
-                                  model.name
-                                );
-                                const difference =
-                                  index === 0
-                                    ? null
-                                    : compared?.differences[
-                                        metric.differenceKey
-                                      ] ?? null;
+                    <div className="comparison-chart">
+                      {comparisonMetrics.map((metric) => {
+                        const maxValue = comparison.model_results.reduce(
+                          (maximum, model) =>
+                            Math.max(maximum, metric.getValue(model) || 0),
+                          1
+                        );
 
-                                return (
-                                  <div
-                                    className="comparison-bar-row"
-                                    key={model.name}
-                                  >
-                                    <span>
-                                      {model.name}
-                                      {index === 0 ? " · Mốc" : ""}
-                                    </span>
-                                    <div className="comparison-bar-track">
-                                      <div
-                                        className={
-                                          index === 0
-                                            ? "comparison-bar comparison-bar-a"
-                                            : "comparison-bar comparison-bar-b"
-                                        }
-                                        style={{
-                                          width: `${
-                                            (numericValue / maxValue) * 100
-                                          }%`,
-                                        }}
-                                      />
-                                    </div>
-                                    <strong>
-                                      {formatComparisonValue(
-                                        value,
-                                        metric.unit
-                                      )}
-                                      {index > 0 && (
-                                        <small className="comparison-row-difference">
-                                          Δ{" "}
-                                          {formatComparisonValue(
-                                            difference,
-                                            metric.key === "defect_rate"
-                                              ? "điểm %"
-                                              : metric.unit
-                                          )}
-                                        </small>
-                                      )}
-                                    </strong>
-                                  </div>
-                                );
-                              })}
+                        return (
+                          <div
+                            className="comparison-chart-metric"
+                            key={metric.key}
+                          >
+                            <div className="comparison-chart-title">
+                              <strong>{metric.label}</strong>
+                              <span>
+                                Giá trị và chênh lệch so với model đầu tiên
+                              </span>
                             </div>
-                          );
-                        })}
-                      </div>
-                      {comparisonPageCount > 1 && (
-                        <div className="comparison-pagination">
-                          <span>
-                            Hiển thị {comparisonPage * comparisonPageSize + 1}
-                            –
-                            {Math.min(
-                              (comparisonPage + 1) * comparisonPageSize,
-                              comparison.model_results.length
-                            )}{" "}
-                            / {comparison.model_results.length} model
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setComparisonPage((current) =>
-                                Math.max(0, current - 1)
-                              )
-                            }
-                            disabled={comparisonPage === 0}
-                          >
-                            Trước
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setComparisonPage((current) =>
-                                Math.min(
-                                  comparisonPageCount - 1,
-                                  current + 1
-                                )
-                              )
-                            }
-                            disabled={
-                              comparisonPage >= comparisonPageCount - 1
-                            }
-                          >
-                            Tiếp
-                          </button>
-                        </div>
-                      )}
+                            {comparisonPageModels.map((model, pageIndex) => {
+                              const index =
+                                comparisonPage * comparisonPageSize +
+                                pageIndex;
+                              const value = metric.getValue(model);
+                              const numericValue = value || 0;
+                              const compared = comparisonByModel.get(
+                                model.name
+                              );
+                              const difference =
+                                index === 0
+                                  ? null
+                                  : compared?.differences[
+                                      metric.differenceKey
+                                    ] ?? null;
 
-                      {comparison.ai_analysis ? (
-                        <div className="comparison-ai">
-                          <span>AI INSIGHT</span>
-                          <p>{comparison.ai_analysis.summary}</p>
-                          <ul>
-                            {comparison.ai_analysis.investigation_points.map(
-                              (point, index) => (
-                                <li key={`${index}-${point}`}>{point}</li>
+                              return (
+                                <div
+                                  className="comparison-bar-row"
+                                  key={model.name}
+                                >
+                                  <span>
+                                    {model.name}
+                                    {index === 0 ? " · Mốc" : ""}
+                                  </span>
+                                  <div className="comparison-bar-track">
+                                    <div
+                                      className={
+                                        index === 0
+                                          ? "comparison-bar comparison-bar-a"
+                                          : "comparison-bar comparison-bar-b"
+                                      }
+                                      style={{
+                                        width: `${
+                                          (numericValue / maxValue) * 100
+                                        }%`,
+                                      }}
+                                    />
+                                  </div>
+                                  <strong>
+                                    {formatComparisonValue(value, metric.unit)}
+                                    {index > 0 && (
+                                      <small className="comparison-row-difference">
+                                        Δ{" "}
+                                        {formatComparisonValue(
+                                          difference,
+                                          metric.key === "defect_rate"
+                                            ? "điểm %"
+                                            : metric.unit
+                                        )}
+                                      </small>
+                                    )}
+                                  </strong>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        );
+                      })}
+                    </div>
+                    {comparisonPageCount > 1 && (
+                      <div className="comparison-pagination">
+                        <span>
+                          Hiển thị {comparisonPage * comparisonPageSize + 1}–
+                          {Math.min(
+                            (comparisonPage + 1) * comparisonPageSize,
+                            comparison.model_results.length
+                          )}{" "}
+                          / {comparison.model_results.length} model
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setComparisonPage((current) =>
+                              Math.max(0, current - 1)
+                            )
+                          }
+                          disabled={comparisonPage === 0}
+                        >
+                          Trước
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setComparisonPage((current) =>
+                              Math.min(
+                                comparisonPageCount - 1,
+                                current + 1
                               )
-                            )}
-                          </ul>
-                        </div>
-                      ) : (
-                        <div className="comparison-ai comparison-ai-unavailable">
-                          <span>AI INSIGHT</span>
-                          <p>
-                            {comparison.ai_error ||
-                              "Nhận xét AI hiện không khả dụng."}
-                          </p>
-                        </div>
-                      )}
-                    </>
-                  )}
-                </>
+                            )
+                          }
+                          disabled={
+                            comparisonPage >= comparisonPageCount - 1
+                          }
+                        >
+                          Tiếp
+                        </button>
+                      </div>
+                    )}
+
+                    {comparison.ai_analysis ? (
+                      <div className="comparison-ai">
+                        <span>AI INSIGHT</span>
+                        <p>{comparison.ai_analysis.summary}</p>
+                        <ul>
+                          {comparison.ai_analysis.investigation_points.map(
+                            (point, index) => (
+                              <li key={`${index}-${point}`}>{point}</li>
+                            )
+                          )}
+                        </ul>
+                      </div>
+                    ) : (
+                      <div className="comparison-ai comparison-ai-unavailable">
+                        <span>AI INSIGHT</span>
+                        <p>
+                          {comparison.ai_error ||
+                            "Nhận xét AI hiện không khả dụng."}
+                        </p>
+                      </div>
+                    )}
+                  </>
+                )
               )}
             </section>
 

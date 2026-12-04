@@ -50,6 +50,14 @@ MAX_WORKBOOK_SHEETS = 100
 MAX_ARCHIVE_ENTRIES = 1_000
 MAX_ARCHIVE_UNCOMPRESSED_SIZE = 50 * 1024 * 1024
 
+
+def _safe_normalize_unit_label(unit: str | None) -> str | None:
+    try:
+        return normalize_unit_label(unit)
+    except ValueError:
+        return None
+
+
 _TEST_METADATA_HEADERS = {"test_id", "test_objective", "expected_result"}
 _BUS_CONNECTIVITY_STANDARD_IDS = {
     "PCI", "PCIE", "PCIE_CEM", "PCIE_M2", "USB", "THUNDERBOLT",
@@ -512,6 +520,8 @@ def _parse_workbook(content: bytes) -> list[ParsedHardwareSheet]:
             header=None,
             dtype=object,
             engine="openpyxl",
+            keep_default_na=False,
+            na_values=[""],
             nrows=MAX_WORKBOOK_ROWS + 2 - total_rows,
         )
         if raw.shape[1] > MAX_WORKBOOK_COLUMNS:
@@ -1251,7 +1261,7 @@ def _sensor_readings(sheets: list[ParsedHardwareSheet]) -> list[dict[str, Any]]:
                     notes_key = columns.get("notes")
                     notes = str(row.get(notes_key, "")) if notes_key else ""
                     unit_value = "Celsius" if "celsius" in notes.casefold() else None
-                normalized_unit = normalize_unit_label(
+                normalized_unit = _safe_normalize_unit_label(
                     str(unit_value)
                     if unit_value is not None and pd.notna(unit_value)
                     else None
@@ -1425,7 +1435,7 @@ def _sensor_readings(sheets: list[ParsedHardwareSheet]) -> list[dict[str, Any]]:
                     "source_column": source_column,
                     "raw_unit": raw_unit,
                     "unit": (
-                        normalize_unit_label(raw_unit)
+                        _safe_normalize_unit_label(raw_unit)
                         if raw_unit
                         else sensor_unit
                     ),

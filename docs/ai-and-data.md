@@ -39,6 +39,48 @@ guide.
 - If an AI provider is unavailable, the response may contain deterministic
   output with an unavailable/not-requested AI status.
 
+## Mandatory result reliability contract
+
+Persisted analysis results receive an `analysis_contract` envelope. Its
+`execution_status` describes whether analysis ran; `insufficient_data` is not
+an execution failure. The envelope records the canonical `analysis_type`,
+algorithm/rule versions when available, evidence availability, and the
+reproducibility limits. History `analysis_type` is taken from
+the declared analysis operation so the history index and stored
+`result_data.analysis_type` agree.
+
+The following rules apply to analysis and reporting:
+
+1. Missing, unknown, invalid, not-measured, and not-applicable values remain
+   distinct; missing data is not imputed without an explicit method.
+2. A detected field, component, or standard is not proof of compliance,
+   compatibility, or certification.
+3. Correlation and co-occurrence may support a hypothesis, not a causal claim.
+4. Findings should include source-linked evidence; if none exists, the output
+   must say that evidence is unavailable rather than invent a reference.
+5. Unit conversions retain raw value/unit, normalized value/unit, method, and
+   conversion-rule ID/version.
+6. Analyzer contracts state required inputs, prerequisites, outputs,
+   limitations, and error behavior. Invalid contracts raise an error;
+   unmet data prerequisites return `insufficient_data`.
+7. Analyzer, algorithm, and rule versions are persisted when known.
+   Replaying an old result also requires the matching source, code, and
+   knowledge-base versions to be archived.
+8. Deterministic KPI, statistics, threshold checks, and unit conversions are
+   calculated in Python; AI may interpret but does not replace those
+   calculations.
+9. `insufficient_data`, `not_evaluated`, and execution failure remain
+   different states.
+10. Tests passing or an analyzer running does not establish accuracy. Accuracy
+    claims require reviewed ground truth and a documented evaluation.
+
+Standard detections carry `claim_type: detected_signal` and
+`compliance_status: not_assessed`. Specialized analyzer outputs expose their
+input/output schemas, prerequisites, limitations, error behavior, analyzer
+version, and rule version. Time-series and benchmark conclusions remain
+`insufficient_data` until the corresponding observations and comparable
+conditions are supplied; inventory values are not synthesized into them.
+
 ## Specialized hardware analyzers
 
 The analyzer package includes CPU, GPU, memory, storage, firmware,
@@ -80,9 +122,30 @@ for every file format.
 - Telemetry and analyzer contracts: `knowledge_base/schemas/`
 - Source/license status and versions: `knowledge_base/metadata/`
 
-Unknown columns remain available as raw attributes. Unit compatibility may be
-reported without converting a numeric value. Do not interpret identifiers or
-standards detection as compatibility verification. Check source licensing
-metadata before collecting, embedding, or redistributing external material;
-PCI-SIG text is explicitly excluded from the current pack unless commercial AI
-use permission is documented.
+Unknown columns remain available as raw attributes. Hardware profiles expose
+`column_semantics` with the canonical field, entity, semantic data type,
+mapping confidence, method, unit, and review requirement. Confidence describes
+mapping evidence; it is not a probability that hardware is faulty.
+Per-row conversions are available in
+`hardware_profile.measurement_normalizations`; the same quality report is
+also exposed as top-level `hardware_data_quality` in hardware analysis results.
+Measurement records include `conversion_method`, `conversion_rule_id`, and
+`conversion_rule_version` in addition to the original and normalized values.
+
+The hardware data-quality report checks completeness, measurement validity,
+cross-field consistency, device-identifier uniqueness, optional Plant
+references, and explicit observation timestamps. `null`, `not_applicable`,
+`unknown`, `invalid`, `not_measured`, and numeric zero remain distinct states.
+Plant references are marked `not_evaluated` unless valid reference context is
+provided. BIOS/firmware dates are not treated as observation timestamps.
+
+Measurement normalization requires a recognized, explicit source unit and a
+known conversion rule. Canonical values are emitted alongside the original
+value and unit; incompatible or unsupported units are reported and are not
+silently converted. Version strings such as BIOS and SMBIOS versions remain
+categorical strings and are never averaged.
+
+Do not interpret identifiers or standards detection as compatibility
+verification. Check source licensing metadata before collecting, embedding, or
+redistributing external material; PCI-SIG text is explicitly excluded from the
+current pack unless commercial AI use permission is documented.

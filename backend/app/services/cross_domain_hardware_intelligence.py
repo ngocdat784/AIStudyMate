@@ -198,6 +198,30 @@ def _numeric(value: Any) -> float | None:
     return number if math.isfinite(number) else None
 
 
+def _numeric_observation(item: dict[str, Any]) -> float | None:
+    if item.get("unit_compatibility") == "incompatible":
+        return None
+    normalized = item.get("normalized_value")
+    if normalized is not None:
+        return _numeric(normalized)
+    if item.get("measurement_status") in {
+        "ambiguous_unit",
+        "conflicting_units",
+        "incompatible_unit",
+        "invalid_conversion",
+        "unsupported_unit",
+    }:
+        return None
+    return _numeric(item.get("raw_value"))
+
+
+def _safe_unit_label(unit: str | None) -> str | None:
+    try:
+        return normalize_unit_label(unit)
+    except ValueError:
+        return None
+
+
 def _json_value(value: Any) -> Any:
     if pd.api.types.is_scalar(value) and bool(pd.isna(value)):
         return None
@@ -516,7 +540,11 @@ def _collect_evidence(
                     "source_label_column": item.get("source_label_column"),
                     "attribute": item.get("attribute"),
                     "raw_value": item.get("raw_value"),
+                    "normalized_value": item.get("normalized_value"),
+                    "normalized_unit": item.get("normalized_unit"),
+                    "conversion_applied": item.get("conversion_applied", False),
                     "unit_raw": item.get("unit_raw"),
+                    "measurement_status": item.get("measurement_status"),
                     "unit_compatibility": item.get("unit_compatibility"),
                     "matched_alias": item.get("matched_alias"),
                     "device": context.get("device"),
@@ -583,14 +611,12 @@ def _temporal_analysis(
         item
         for item in evidence
         if item.get("timestamp_utc")
-        and _numeric(item.get("raw_value")) is not None
+        and _numeric_observation(item) is not None
         and "compatibility" not in item.get("domains", [])
     ]
     for item in timestamped:
-        unit = (
-            normalize_unit_label(item["unit_raw"])
-            if item.get("unit_raw")
-            else None
+        unit = item.get("normalized_unit") or (
+            _safe_unit_label(item["unit_raw"]) if item.get("unit_raw") else None
         )
         key = (
             str(item.get("system_scope") or f"file:{item['source_id']}"),
@@ -608,7 +634,7 @@ def _temporal_analysis(
         points = [
             {
                 "timestamp_utc": timestamp,
-                "value": _numeric(group[0]["raw_value"]),
+                "value": _numeric_observation(group[0]),
                 "evidence_ids": _reference_ids(group),
             }
             for timestamp, group in sorted(by_timestamp.items())
@@ -759,10 +785,10 @@ def _bottleneck_analysis(
     ) -> list[dict[str, Any]]:
         matched = []
         for item in items:
-            number = _numeric(item["raw_value"])
+            number = _numeric_observation(item)
             if (
                 item.get("unit_raw")
-                and normalize_unit_label(item["unit_raw"]) == "%"
+                and _safe_unit_label(item["unit_raw"]) == "%"
                 and number is not None
                 and predicate(number)
             ):
@@ -913,8 +939,11 @@ def _root_cause_analysis(
             "power_thermal.temperature",
         }
         and item.get("unit_raw")
-        and normalize_unit_label(item["unit_raw"]) == "Cel"
-        and (_numeric(item["raw_value"]) or 0) >= 85
+        and (
+            item.get("normalized_unit")
+            or _safe_unit_label(item["unit_raw"])
+        ) == "Cel"
+        and (_numeric_observation(item) or 0) >= 85
     ]
     if hot and not throttling:
         hypotheses.append({
@@ -1143,12 +1172,18 @@ def _compatibility_analysis(
         )
         for capacity in psu_capacity:
             for requirement in power_requirement:
-                capacity_unit = capacity.get("unit_raw")
-                requirement_unit = requirement.get("unit_raw")
+                capacity_unit = (
+                    capacity.get("normalized_unit")
+                    or capacity.get("unit_raw")
+                )
+                requirement_unit = (
+                    requirement.get("normalized_unit")
+                    or requirement.get("unit_raw")
+                )
                 if not capacity_unit or not requirement_unit:
                     continue
-                normalized_capacity = normalize_unit_label(capacity_unit)
-                normalized_requirement = normalize_unit_label(requirement_unit)
+                normalized_capacity = _safe_unit_label(capacity_unit)
+                normalized_requirement = _safe_unit_label(requirement_unit)
                 if (
                     normalized_capacity != normalized_requirement
                     or _UNIT_DIMENSIONS.get(
@@ -1156,13 +1191,11 @@ def _compatibility_analysis(
                     ) != "power"
                 ):
                     continue
-                if _numeric(capacity["raw_value"]) is None or _numeric(
-                    requirement["raw_value"]
-                ) is None:
+                capacity_value = _numeric_observation(capacity)
+                requirement_value = _numeric_observation(requirement)
+                if capacity_value is None or requirement_value is None:
                     continue
-                sufficient = _numeric(capacity["raw_value"]) >= _numeric(
-                    requirement["raw_value"]
-                )
+                sufficient = capacity_value >= requirement_value
                 add_check(
                     "psu_declared_system_power",
                     scope,

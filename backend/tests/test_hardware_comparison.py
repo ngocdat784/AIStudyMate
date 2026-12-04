@@ -9,7 +9,10 @@ from fastapi.testclient import TestClient
 from app.main import app
 from auth_test_helpers import clear_admin_auth_override, override_admin_auth
 from app.services import hardware_ai_service
-from app.services.hardware_service import compare_hardware_models
+from app.services.hardware_service import (
+    compare_hardware_inventory_models,
+    compare_hardware_models,
+)
 
 
 class HardwareComparisonTests(unittest.TestCase):
@@ -45,6 +48,102 @@ class HardwareComparisonTests(unittest.TestCase):
             2.92,
         )
         self.assertEqual(result["higher_defect_rate_model"], "B")
+
+    def test_comparison_selects_the_model_column_containing_requested_values(self):
+        dataframe = pd.DataFrame(
+            {
+                "Model": ["Precision 5860", "Z4 G5"],
+                "CPU Model": ["Xeon W5-2455X", "Xeon W3-2435"],
+                "Production": [10, 20],
+            }
+        )
+
+        result = compare_hardware_models(
+            dataframe,
+            ["Xeon W5-2455X", "Xeon W3-2435"],
+        )
+
+        self.assertEqual(
+            result["selected_models"],
+            ["Xeon W5-2455X", "Xeon W3-2435"],
+        )
+
+    def test_inventory_comparison_returns_component_attributes_and_evidence(self):
+        dataframe = pd.DataFrame(
+            {
+                "Device ID": ["HW-001", "HW-002"],
+                "Device Name": ["Workstation A", "Workstation B"],
+                "CPU Model": ["Xeon W5-2455X", "Xeon W3-2435"],
+                "CPU Manufacturer": ["Intel", "Intel"],
+                "CPU Cores": [12, 8],
+                "CPU Threads": [24, 16],
+                "CPU Base Clock MHz": [3100, 3200],
+                "CPU Max Clock MHz": [4700, 4700],
+                "CPU TDP W": [200, 165],
+                "RAM Capacity GB": [64, 32],
+            }
+        )
+
+        result = compare_hardware_inventory_models(
+            dataframe,
+            ["Xeon W5-2455X", "Xeon W3-2435"],
+        )
+
+        self.assertEqual(result["analysis_type"], "hardware_inventory_comparison")
+        self.assertEqual(result["comparison_scope"], "cpu")
+        self.assertEqual(result["model_column"], "CPU Model")
+        self.assertEqual(
+            result["model_results"][0]["records"][0]["source_row"],
+            2,
+        )
+        self.assertEqual(
+            result["model_results"][0]["records"][0]["attributes"]["Device ID"],
+            "HW-001",
+        )
+        self.assertNotIn(
+            "RAM Capacity GB",
+            result["model_results"][0]["records"][0]["attributes"],
+        )
+        differences = {
+            item["attribute"]: item
+            for item in result["comparisons"][0]["differences"]
+        }
+        self.assertEqual(
+            differences["CPU Cores"]["model_a_values"],
+            [12],
+        )
+        self.assertEqual(
+            differences["CPU Cores"]["model_b_values"],
+            [8],
+        )
+
+    def test_inventory_comparison_preserves_missing_attributes_as_unknown(self):
+        dataframe = pd.DataFrame(
+            {
+                "CPU Model": ["CPU A", "CPU B"],
+                "CPU Cores": [8, None],
+                "CPU TDP W": [None, None],
+            }
+        )
+
+        result = compare_hardware_inventory_models(
+            dataframe,
+            ["CPU A", "CPU B"],
+        )
+
+        self.assertIsNone(
+            result["model_results"][1]["records"][0]["attributes"]["CPU Cores"]
+        )
+        self.assertEqual(
+            result["comparisons"][0]["differences"],
+            [
+                {
+                    "attribute": "CPU Cores",
+                    "model_a_values": [8.0],
+                    "model_b_values": [],
+                }
+            ],
+        )
 
     def test_rejects_identical_or_unknown_models(self):
         with self.assertRaisesRegex(ValueError, "phải khác nhau"):
@@ -431,6 +530,42 @@ class HardwareComparisonTests(unittest.TestCase):
         self.assertEqual(payload["ai_status"], "available")
         analyze_ai.assert_called_once()
 
+    def test_compare_endpoint_compares_hardware_inventory_without_ai(self):
+        client = TestClient(app)
+        csv_content = (
+            b"Device ID,CPU Model,CPU Cores,CPU Threads,CPU TDP W\n"
+            b"HW-001,Xeon W5-2455X,12,24,200\n"
+            b"HW-002,Xeon W3-2435,8,16,165\n"
+        )
+
+        with patch(
+            "app.routes.hardware.analyze_hardware_comparison"
+        ) as analyze_ai:
+            response = client.post(
+                "/api/hardware/compare",
+                data={
+                    "model_a": "Xeon W5-2455X",
+                    "model_b": "Xeon W3-2435",
+                },
+                files={"file": ("inventory.csv", csv_content, "text/csv")},
+            )
+
+        self.assertEqual(response.status_code, 200, response.text)
+        payload = response.json()
+        self.assertEqual(
+            payload["analysis_type"],
+            "hardware_inventory_comparison",
+        )
+        self.assertEqual(payload["comparison_scope"], "cpu")
+        self.assertEqual(payload["model_column"], "CPU Model")
+        self.assertEqual(payload["ai_status"], "not_requested")
+        self.assertIsNone(payload["ai_analysis"])
+        self.assertEqual(
+            payload["comparisons"][0]["differences"][0]["attribute"],
+            "CPU Cores",
+        )
+        analyze_ai.assert_not_called()
+
     def test_slow_ai_analysis_does_not_block_other_api_requests(self):
         client = TestClient(app)
         csv_content = (
@@ -589,6 +724,89 @@ class HardwareComparisonTests(unittest.TestCase):
         self.assertEqual(len(payload["comparisons"]), 2)
         self.assertEqual(payload["models"]["model_a"]["name"], "A")
         self.assertEqual(payload["models"]["model_b"]["name"], "B")
+
+    def test_compare_endpoint_ignores_blank_pair_fields_with_model_names(self):
+        client = TestClient(app)
+        csv_content = (
+            b"Model,Production,Defects,Downtime\n"
+            b"A,100,1,4\n"
+            b"B,100,4,8\n"
+        )
+
+        with patch(
+            "app.routes.hardware.analyze_hardware_comparison",
+            return_value={
+                "summary": "Đã so sánh các model được chọn.",
+                "investigation_points": [],
+            },
+        ):
+            response = client.post(
+                "/api/hardware/compare",
+                data={
+                    "model_names": [" A ", "B", " "],
+                    "model_a": "",
+                    "model_b": "",
+                },
+                files={"file": ("models.csv", csv_content, "text/csv")},
+            )
+
+        self.assertEqual(response.status_code, 200, response.text)
+        payload = response.json()
+        self.assertEqual(payload["selected_models"], ["A", "B"])
+
+    def test_compare_endpoint_rejects_nonblank_pair_and_model_names_together(self):
+        client = TestClient(app)
+        response = client.post(
+            "/api/hardware/compare",
+            data={
+                "model_names": ["A", "B"],
+                "model_a": "A",
+                "model_b": "B",
+            },
+            files={
+                "file": (
+                    "models.csv",
+                    b"Model,Production\nA,100\nB,90\n",
+                    "text/csv",
+                )
+            },
+        )
+
+        self.assertEqual(response.status_code, 422)
+        self.assertIn("model_names", response.json()["detail"])
+
+    def test_inventory_csv_compares_component_models_without_production(self):
+        client = TestClient(app)
+        csv_content = (
+            b"Device ID,Model,CPU Model,CPU Cores\n"
+            b"HW-001,Precision 5860,Xeon W5-2455X,12\n"
+            b"HW-002,Z4 G5,Xeon W3-2435,8\n"
+        )
+
+        response = client.post(
+            "/api/hardware/compare",
+            data={
+                "model_names": ["Xeon W5-2455X", "Xeon W3-2435"],
+                "model_a": "",
+                "model_b": "",
+            },
+            files={
+                "file": (
+                    "HardwareAI_Hardware_Inventory_Test.csv",
+                    csv_content,
+                    "text/csv",
+                )
+            },
+        )
+
+        self.assertEqual(response.status_code, 200, response.text)
+        payload = response.json()
+        self.assertEqual(payload["model_column"], "CPU Model")
+        self.assertEqual(payload["comparison_scope"], "cpu")
+        self.assertEqual(
+            payload["comparisons"][0]["differences"][0]["attribute"],
+            "CPU Cores",
+        )
 
     def test_compare_endpoint_handles_many_selected_models(self):
         client = TestClient(app)

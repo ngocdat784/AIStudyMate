@@ -1,16 +1,19 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://aistudymate.local/schemas/hardware-analyzer-output-1.1.json",
+  "$id": "https://aistudymate.local/schemas/hardware-analyzer-output-1.2.json",
   "title": "Specialized hardware analyzer output",
   "type": "object",
   "required": [
     "analyzer_id",
     "analyzer_version",
+    "rule_version",
     "name",
     "status",
+    "status_reason",
     "input_schema_id",
     "output_schema_id",
     "input_schema",
+    "contract",
     "input_validation",
     "attributes_present",
     "metrics",
@@ -27,11 +30,32 @@
       "type": "string",
       "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
     },
+    "rule_version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
     "name": {"type": "string", "minLength": 1},
     "status": {"enum": ["completed", "insufficient_data"]},
+    "status_reason": {"type": ["string", "null"]},
     "input_schema_id": {"type": "string", "format": "uri"},
     "output_schema_id": {"type": "string", "format": "uri"},
     "input_schema": {"type": "object"},
+    "contract": {
+      "type": "object",
+      "required": [
+        "required_inputs",
+        "prerequisites",
+        "limitations",
+        "error_behavior"
+      ],
+      "properties": {
+        "required_inputs": {"type": "array", "items": {"type": "string"}},
+        "prerequisites": {"type": "array", "items": {"type": "string"}},
+        "limitations": {"type": "array", "items": {"type": "string"}},
+        "error_behavior": {"type": "string"}
+      },
+      "additionalProperties": false
+    },
     "input_validation": {
       "type": "object",
       "required": ["valid", "errors"],

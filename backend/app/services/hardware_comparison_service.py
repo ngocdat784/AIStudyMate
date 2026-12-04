@@ -10,6 +10,7 @@ from app.services.hardware_service import (
     calculate_hardware_kpis,
     clean_dataframe,
     find_column,
+    normalize_column_name,
 )
 
 
@@ -21,6 +22,47 @@ DIMENSION_FIELDS: dict[ComparisonDimension, str] = {
     "Batch": "batch",
 }
 METRICS = ("production", "defects", "defect_rate", "downtime")
+PERIOD_DATE_COLUMNS = (
+    "snapshot_date",
+    "snapshot_at",
+    "snapshot_timestamp",
+    "observation_date",
+    "observation_timestamp",
+    "observed_at",
+    "recorded_at",
+    "recorded_date",
+    "collected_at",
+    "captured_at",
+    "measurement_date",
+    "measured_at",
+    "event_date",
+    "report_date",
+    "inventory_date",
+    "date",
+    "timestamp",
+    "work_date",
+    "production_date",
+    "inspection_date",
+    "manufacturing_date",
+    "ngày",
+    "ngay",
+    "ngày sản xuất",
+    "ngay_san_xuat",
+    "ngày kiểm tra",
+    "ngay_kiem_tra",
+)
+
+
+def _find_period_date_column(dataframe: pd.DataFrame) -> str | None:
+    columns_by_name = {
+        normalize_column_name(column): column
+        for column in dataframe.columns
+    }
+    for candidate in PERIOD_DATE_COLUMNS:
+        column = columns_by_name.get(normalize_column_name(candidate))
+        if column is not None:
+            return column
+    return None
 
 
 def _parse_dates(
@@ -178,10 +220,27 @@ def compare_hardware_periods(
         raise ValueError("Hai khoảng thời gian không được chồng lấn.")
 
     cleaned_dataframe = clean_dataframe(dataframe)
-    date_column = find_column(cleaned_dataframe, "date")
+    production_column = find_column(cleaned_dataframe, "production")
+    date_column = _find_period_date_column(cleaned_dataframe)
+    if production_column is None:
+        if date_column is None:
+            raise ValueError(
+                "Không thể so sánh theo kỳ: file không có cột Production "
+                "hoặc thời gian ghi nhận/snapshot. BIOS Date là ngày firmware, "
+                "không phải ngày snapshot. Dùng /api/hardware/compare để "
+                "so sánh inventory tĩnh hoặc cung cấp dữ liệu theo thời gian "
+                "có Date/Observed At và Production."
+            )
+        raise ValueError(
+            "Không thể so sánh KPI theo kỳ: file thiếu cột Production. "
+            "Endpoint này chưa so sánh inventory theo thời gian; dùng "
+            "/api/hardware/compare để đối chiếu thông số phần cứng."
+        )
     if date_column is None:
         raise ValueError(
-            "Không tìm thấy cột ngày để so sánh khoảng thời gian."
+            "Không tìm thấy cột ngày ghi nhận/snapshot để so sánh khoảng "
+            "thời gian. Không dùng các trường ngày thuộc tính như BIOS Date "
+            "làm thời gian quan sát."
         )
     dimension_column = None
     if dimension is not None:
@@ -193,9 +252,6 @@ def compare_hardware_periods(
             raise ValueError(
                 f"Không tìm thấy cột {dimension} trong dữ liệu."
             )
-    if find_column(cleaned_dataframe, "production") is None:
-        raise ValueError("Không tìm thấy cột sản lượng trong dữ liệu.")
-
     parsed_dates = _parse_dates(cleaned_dataframe, date_column)
     date_valid_mask = parsed_dates.notna()
     invalid_date_rows = int((~date_valid_mask).sum())

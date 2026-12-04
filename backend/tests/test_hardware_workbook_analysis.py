@@ -819,7 +819,7 @@ class HardwareWorkbookAnalysisTests(unittest.TestCase):
         self.assertEqual(result["analysis_type"], "hardware_storage_reliability")
         detected = set(result["hardware_standards"]["detected_ids"])
         self.assertTrue({
-            "SMART", "JEDEC_SSD_ENDURANCE", "NVME_BASE",
+            "SMART", "JEDEC_SSD_ENDURANCE", "NVME",
             "NVME_NVM_COMMAND_SET",
         } <= detected)
         validation = result["storage_validation"]
@@ -1351,7 +1351,7 @@ class HardwareWorkbookAnalysisTests(unittest.TestCase):
             "NVME",
             result["hardware_standards"]["detected_ids"],
         )
-        self.assertIn(
+        self.assertNotIn(
             "NVME_BASE",
             result["hardware_standards"]["detected_ids"],
         )
@@ -1364,7 +1364,7 @@ class HardwareWorkbookAnalysisTests(unittest.TestCase):
             "NVMe Critical Warning" in item["matched_fields"]
             for item in nvme_standard["evidence"]
         ))
-        self.assertFalse(any(
+        self.assertTrue(any(
             "NVMe Version" in item["matched_fields"]
             for item in nvme_standard["evidence"]
         ))

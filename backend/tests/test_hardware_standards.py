@@ -575,7 +575,7 @@ class HardwareStandardsTests(unittest.TestCase):
         result = detect_hardware_standards(dataframe, structural_only=True)
         detected = set(result["detected_ids"])
         self.assertTrue({
-            "SMART", "JEDEC_SSD_ENDURANCE", "NVME_BASE",
+            "SMART", "JEDEC_SSD_ENDURANCE", "NVME",
             "NVME_NVM_COMMAND_SET", "ATA_ACS", "SCSI", "SFF", "SNIA",
         } <= detected)
 
@@ -603,12 +603,12 @@ class HardwareStandardsTests(unittest.TestCase):
         )
         self.assertEqual(result["detected_ids"], [])
 
-    def test_nvme_version_alone_does_not_claim_generic_nvme_detection(self):
+    def test_nvme_version_does_not_also_claim_base_specification(self):
         version_only = detect_hardware_standards(
             pd.DataFrame({"NVMe Version": ["2.0"]}),
             structural_only=True,
         )
-        self.assertEqual(version_only["detected_ids"], ["NVME_BASE"])
+        self.assertEqual(version_only["detected_ids"], ["NVME"])
 
         explicit_interface = detect_hardware_standards(
             pd.DataFrame({
@@ -617,9 +617,7 @@ class HardwareStandardsTests(unittest.TestCase):
             }),
             structural_only=True,
         )
-        self.assertTrue({"NVME", "NVME_BASE"} <= set(
-            explicit_interface["detected_ids"]
-        ))
+        self.assertEqual(explicit_interface["detected_ids"], ["NVME"])
         nvme = next(
             item
             for item in explicit_interface["detected_standards"]
@@ -627,6 +625,14 @@ class HardwareStandardsTests(unittest.TestCase):
         )
         self.assertEqual(nvme["evidence"][0]["matched_values"], ["NVMe"])
         self.assertIn("Storage Interface", nvme["evidence"][0]["matched_fields"])
+        self.assertEqual(nvme["compliance_status"], "not_assessed")
+        self.assertEqual(nvme["claim_type"], "detected_signal")
+
+        explicit_base = detect_hardware_standards(
+            pd.DataFrame({"NVMe Base Version": ["2.0"]}),
+            structural_only=True,
+        )
+        self.assertEqual(explicit_base["detected_ids"], ["NVME_BASE"])
 
     def test_generic_electrical_aliases_do_not_claim_ipmi(self):
         result = detect_hardware_standards(

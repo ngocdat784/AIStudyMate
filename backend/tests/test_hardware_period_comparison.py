@@ -155,6 +155,66 @@ class HardwarePeriodComparisonServiceTests(unittest.TestCase):
         )
         self.assertEqual(result["comparisons"][0]["status"], "not_comparable")
 
+    def test_inventory_bios_date_is_not_treated_as_observation_date(self):
+        dataframe = pd.DataFrame(
+            {
+                "BIOS Date": ["2025-08-14", "2025-06-02"],
+                "CPU Model": ["Xeon W5-2455X", "Xeon W3-2435"],
+            }
+        )
+
+        with self.assertRaisesRegex(
+            ValueError,
+            "BIOS Date là ngày firmware, không phải ngày snapshot",
+        ):
+            compare_hardware_periods(
+                dataframe,
+                period_a_start=date(2025, 1, 1),
+                period_a_end=date(2025, 6, 30),
+                period_b_start=date(2025, 7, 1),
+                period_b_end=date(2025, 12, 31),
+            )
+
+    def test_requires_production_for_inventory_with_snapshot_timestamps(self):
+        dataframe = pd.DataFrame(
+            {
+                "Snapshot Date": ["2026-10-01", "2026-11-01"],
+                "CPU Model": ["Xeon W5-2455X", "Xeon W3-2435"],
+            }
+        )
+
+        with self.assertRaisesRegex(
+            ValueError,
+            "file thiếu cột Production",
+        ):
+            compare_hardware_periods(
+                dataframe,
+                period_a_start=date(2026, 10, 1),
+                period_a_end=date(2026, 10, 31),
+                period_b_start=date(2026, 11, 1),
+                period_b_end=date(2026, 11, 30),
+            )
+
+    def test_bios_date_is_not_used_for_periods_even_with_production_data(self):
+        dataframe = pd.DataFrame(
+            {
+                "BIOS Date": ["2025-08-14", "2025-06-02"],
+                "Production": [100, 200],
+            }
+        )
+
+        with self.assertRaisesRegex(
+            ValueError,
+            "Không tìm thấy cột ngày ghi nhận/snapshot",
+        ):
+            compare_hardware_periods(
+                dataframe,
+                period_a_start=date(2025, 1, 1),
+                period_a_end=date(2025, 6, 30),
+                period_b_start=date(2025, 7, 1),
+                period_b_end=date(2025, 12, 31),
+            )
+
     def test_rejects_invalid_or_overlapping_ranges_and_missing_dimension(self):
         with self.assertRaisesRegex(ValueError, "period_a_start"):
             self._compare(
@@ -258,6 +318,33 @@ class HardwarePeriodComparisonEndpointTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 422)
         self.assertIn("không được chồng lấn", response.json()["detail"])
+
+    def test_endpoint_explains_inventory_file_cannot_be_compared_by_period(self):
+        csv_data = (
+            b"Device ID,BIOS Date,CPU Model\n"
+            b"HW-001,2025-08-14,Xeon W5-2455X\n"
+            b"HW-002,2025-06-02,Xeon W3-2435\n"
+        )
+        response = self.client.post(
+            "/api/hardware/compare-periods",
+            data={
+                "period_a_start": "2025-01-01",
+                "period_a_end": "2025-06-30",
+                "period_b_start": "2025-07-01",
+                "period_b_end": "2025-12-31",
+            },
+            files={"file": ("inventory.csv", csv_data, "text/csv")},
+        )
+
+        self.assertEqual(response.status_code, 422)
+        self.assertIn(
+            "BIOS Date là ngày firmware, không phải ngày snapshot",
+            response.json()["detail"],
+        )
+        self.assertIn(
+            "/api/hardware/compare",
+            response.json()["detail"],
+        )
 
 
 if __name__ == "__main__":

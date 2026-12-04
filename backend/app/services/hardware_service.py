@@ -1612,11 +1612,86 @@ def calculate_hardware_kpis(
     return kpis
 
 
-def compare_hardware_models(
+def _resolve_model_column_for_selection(
     dataframe: pd.DataFrame,
+    selected_models: list[str],
+) -> tuple[str, pd.Series]:
+    primary_model_column = find_column(dataframe, "model")
+    candidate_model_columns = list(
+        dict.fromkeys(
+            [
+                *(
+                    [primary_model_column]
+                    if primary_model_column is not None
+                    else []
+                ),
+                *[
+                    column
+                    for column in dataframe.columns
+                    if "model" in normalize_column_name(column)
+                ],
+            ]
+        )
+    )
+    if not candidate_model_columns:
+        raise ValueError("Không tìm thấy cột model trong dữ liệu.")
+
+    selected_model_set = set(selected_models)
+    available_by_column = {
+        column: {
+            str(value).strip()
+            for value in dataframe[column].dropna().unique()
+            if str(value).strip() and str(value).strip() != "Không xác định"
+        }
+        for column in candidate_model_columns
+    }
+    matching_model_columns = [
+        column
+        for column, available_models in available_by_column.items()
+        if selected_model_set <= available_models
+    ]
+    if primary_model_column in matching_model_columns:
+        model_column = primary_model_column
+    elif len(matching_model_columns) == 1:
+        model_column = matching_model_columns[0]
+    elif len(matching_model_columns) > 1:
+        raise ValueError(
+            "Tên model được chọn xuất hiện trong nhiều cột model; "
+            "hãy chọn model cùng một loại."
+        )
+    else:
+        primary_available_models = available_by_column.get(
+            primary_model_column,
+            set(),
+        )
+        if len(selected_models) > len(primary_available_models):
+            raise ValueError(
+                "Số model được chọn vượt quá số model có trong file phân tích."
+            )
+        available_models = set().union(*available_by_column.values())
+        unavailable_models = [
+            model
+            for model in selected_models
+            if model not in available_models
+        ]
+        if unavailable_models:
+            raise ValueError(
+                "Không tìm thấy model trong dữ liệu: "
+                + ", ".join(unavailable_models[:5])
+                + ("…" if len(unavailable_models) > 5 else "")
+            )
+        raise ValueError(
+            "Các model được chọn không nằm trong cùng một cột model."
+        )
+
+    model_values = dataframe[model_column].astype("string").str.strip()
+    return model_column, model_values
+
+
+def _validate_selected_models(
     model_a: str | list[str],
     model_b: str | None = None,
-) -> dict[str, Any]:
+) -> list[str]:
     if isinstance(model_a, str):
         selected_models = [model_a]
         if model_b is not None:
@@ -1627,17 +1702,160 @@ def compare_hardware_models(
         selected_models = model_a
     if len(selected_models) < 2:
         raise ValueError("Vui lòng chọn ít nhất hai model để so sánh.")
-    if any(not isinstance(model, str) or not model.strip() for model in selected_models):
+    if any(
+        not isinstance(model, str) or not model.strip()
+        for model in selected_models
+    ):
         raise ValueError("Tên model không được để trống.")
+    selected_models = [model.strip() for model in selected_models]
     if len(set(selected_models)) != len(selected_models):
         raise ValueError("Các model được chọn phải khác nhau.")
+    return selected_models
 
+
+def compare_hardware_inventory_models(
+    dataframe: pd.DataFrame,
+    selected_models: list[str],
+) -> dict[str, Any]:
+    models = _validate_selected_models(selected_models)
     cleaned_dataframe = clean_dataframe(dataframe)
-    model_column = find_column(cleaned_dataframe, "model")
-    if model_column is None:
-        raise ValueError("Không tìm thấy cột model trong dữ liệu.")
+    model_column, model_values = _resolve_model_column_for_selection(
+        cleaned_dataframe,
+        models,
+    )
 
-    model_values = cleaned_dataframe[model_column].astype("string")
+    normalized_model_column = normalize_column_name(model_column)
+    component_prefix = (
+        normalized_model_column.removesuffix("_model")
+        if normalized_model_column.endswith("_model")
+        else None
+    )
+    is_component_comparison = bool(
+        component_prefix and component_prefix != "model"
+    )
+    identity_columns: list[str] = []
+    if is_component_comparison:
+        attribute_columns = [
+            column
+            for column in cleaned_dataframe.columns
+            if normalize_column_name(column) == component_prefix
+            or normalize_column_name(column).startswith(
+                f"{component_prefix}_"
+            )
+        ]
+        identity_columns = [
+            column
+            for column in cleaned_dataframe.columns
+            if normalize_column_name(column)
+            in {
+                "device_id",
+                "device_name",
+                "hostname",
+                "asset_id",
+            }
+        ]
+        columns = list(dict.fromkeys([*identity_columns, *attribute_columns]))
+        component = component_prefix
+    else:
+        columns = list(cleaned_dataframe.columns)
+        component = "hardware_system"
+
+    if model_column not in columns:
+        columns.append(model_column)
+
+    model_results = []
+    for model_name in models:
+        model_rows = cleaned_dataframe.loc[model_values == model_name]
+        records = []
+        for row_index, row in model_rows.iterrows():
+            attributes = {}
+            for column in columns:
+                value = row[column]
+                if value is None or pd.isna(value):
+                    attributes[str(column)] = None
+                elif hasattr(value, "item"):
+                    attributes[str(column)] = value.item()
+                else:
+                    attributes[str(column)] = value
+            records.append(
+                {
+                    "source_row": int(row_index) + 2,
+                    "attributes": attributes,
+                }
+            )
+        model_results.append(
+            {
+                "name": model_name,
+                "record_count": len(records),
+                "records": records,
+            }
+        )
+
+    def distinct_values(
+        model_result: dict[str, Any],
+        column: str,
+    ) -> list[Any]:
+        values = []
+        for record in model_result["records"]:
+            value = record["attributes"].get(column)
+            if value is not None and value not in values:
+                values.append(value)
+        return sorted(values, key=str)
+
+    comparison_columns = [
+        column
+        for column in columns
+        if column not in {*identity_columns, model_column}
+    ]
+    comparisons = []
+    baseline = model_results[0]
+    for candidate in model_results[1:]:
+        differences = []
+        for column in comparison_columns:
+            baseline_values = distinct_values(baseline, str(column))
+            candidate_values = distinct_values(candidate, str(column))
+            if baseline_values != candidate_values:
+                differences.append({
+                    "attribute": str(column),
+                    "model_a_values": baseline_values,
+                    "model_b_values": candidate_values,
+                })
+        comparisons.append({
+            "model_a": baseline["name"],
+            "model_b": candidate["name"],
+            "differences": differences,
+        })
+
+    return {
+        "analysis_type": "hardware_inventory_comparison",
+        "comparison_scope": component,
+        "model_column": str(model_column),
+        "selected_models": models,
+        "model_results": model_results,
+        "comparisons": comparisons,
+        "summary": (
+            f"Đã đối chiếu {len(models)} model theo các thuộc tính "
+            f"phần cứng trong cột {model_column}; không suy luận hiệu năng "
+            "khi thiếu benchmark."
+        ),
+        "limitations": [
+            "Kết quả là đối chiếu giá trị inventory đã cung cấp, không phải benchmark hoặc đánh giá tương thích.",
+            "Giá trị chưa được chuẩn hóa đơn vị; cần đối chiếu đơn vị nguồn khi so sánh.",
+        ],
+    }
+
+
+def compare_hardware_models(
+    dataframe: pd.DataFrame,
+    model_a: str | list[str],
+    model_b: str | None = None,
+) -> dict[str, Any]:
+    selected_models = _validate_selected_models(model_a, model_b)
+    cleaned_dataframe = clean_dataframe(dataframe)
+    model_column, model_values = _resolve_model_column_for_selection(
+        cleaned_dataframe,
+        selected_models,
+    )
     available_models = {
         str(value)
         for value in model_values.dropna().unique()
@@ -1647,21 +1865,12 @@ def compare_hardware_models(
         raise ValueError(
             "Số model được chọn vượt quá số model có trong file phân tích."
         )
-    unavailable_models = [
-        model for model in selected_models if model not in available_models
-    ]
-    if unavailable_models:
-        raise ValueError(
-            "Không tìm thấy model trong dữ liệu: "
-            + ", ".join(unavailable_models[:5])
-            + ("…" if len(unavailable_models) > 5 else "")
-        )
 
     production_column = find_column(cleaned_dataframe, "production")
     if production_column is None:
         raise ValueError(
-            f"Model '{selected_models[0]}' không có đủ dữ liệu hợp lệ "
-            "để tính KPI: Không tìm thấy cột sản lượng."
+            "Không thể so sánh KPI sản xuất: file không có cột Production "
+            "(Sản lượng)."
         )
 
     defect_column = find_column(cleaned_dataframe, "defects")
@@ -2792,7 +3001,59 @@ def _analyze_hardware_only_dataset(
             }],
         )
     )
+    _aggregate_hardware_evidence(result)
     return result
+
+
+def _aggregate_hardware_evidence(result: dict[str, Any]) -> None:
+    references: list[dict[str, Any]] = []
+    seen: set[str] = set()
+
+    def add(reference: Any) -> None:
+        if not isinstance(reference, (dict, list, str, int, float, bool)):
+            return
+        if isinstance(reference, str) and not reference.strip():
+            return
+        encoded = json.dumps(
+            reference,
+            sort_keys=True,
+            ensure_ascii=False,
+            default=str,
+        )
+        if encoded in seen:
+            return
+        seen.add(encoded)
+        references.append(
+            reference
+            if isinstance(reference, dict)
+            else {"reference": reference}
+        )
+
+    def visit(value: Any) -> None:
+        if isinstance(value, dict):
+            for key, child in value.items():
+                if key in {"evidence", "evidence_references"}:
+                    items = child if isinstance(child, list) else [child]
+                    for item in items:
+                        add(item)
+                        visit(item)
+                elif key not in {"evidence_traceability", "analysis_contract"}:
+                    visit(child)
+        elif isinstance(value, list):
+            for child in value:
+                visit(child)
+
+    visit(result)
+    result["evidence"] = references
+    result["evidence_traceability"] = {
+        "status": "available" if references else "not_available",
+        "reference_count": len(references),
+        "reason": (
+            None
+            if references
+            else "No source-linked evidence was emitted by any analyzer."
+        ),
+    }
 
 
 def _analyze_partial_hardware_dataset(
@@ -2929,6 +3190,7 @@ def _analyze_partial_hardware_dataset(
         "domain_analyses": domain_analyses,
         "hardware_standards": detect_hardware_standards(dataframe),
         "hardware_profile": hardware_profile,
+        "hardware_data_quality": hardware_profile["data_quality"],
         "telemetry": _build_hardware_telemetry(dataframe),
         "specialized_hardware_analysis": (
             specialized_hardware_analysis
@@ -2949,6 +3211,7 @@ def _analyze_partial_hardware_dataset(
             }],
         )
     )
+    _aggregate_hardware_evidence(result)
     return result
 
 
@@ -3076,6 +3339,7 @@ def analyze_hardware_dataframe(
     )
     result["hardware_standards"] = detect_hardware_standards(dataframe)
     result["hardware_profile"] = profile_hardware_dataframe(dataframe)
+    result["hardware_data_quality"] = result["hardware_profile"]["data_quality"]
     result["telemetry"] = _build_hardware_telemetry(dataframe)
     result["specialized_hardware_analysis"] = None
     if result["hardware_profile"]["hardware_categories"]:
@@ -3113,4 +3377,5 @@ def analyze_hardware_dataframe(
             }],
         )
     )
+    _aggregate_hardware_evidence(result)
     return result

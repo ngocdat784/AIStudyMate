@@ -78,7 +78,7 @@ lock the account. Never place tokens in URLs or source control.
 | `GET` | `/api/hardware/jobs/{job_id}` | Get visible job state/result |
 | `POST` | `/api/hardware/analyze-multiple` | Analyze 2–10 files; total upload capped at 25 MiB |
 | `POST` | `/api/hardware/compare` | Compare selected hardware models in a file |
-| `POST` | `/api/hardware/compare-periods` | Compare two date intervals |
+| `POST` | `/api/hardware/compare-periods` | Compare date intervals for dated KPI data with `Production`; inventory-only files use `/api/hardware/compare` |
 | `POST` | `/api/hardware/trends` | Analyze explicit temporal observations |
 | `GET` | `/api/hardware/standards` | Get current standards pack metadata |
 | `POST` | `/api/hardware/telemetry/validate-schema` | Validate a supplied instance against a supplied JSON Schema |

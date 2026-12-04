@@ -234,6 +234,20 @@ class AnalysisHistoryAPITests(unittest.TestCase):
             "summary": "Analysis summary.",
             "data_quality": {"quality_score": 95},
             "daily_production": [{"date": "2026-10-01", "production": 100}],
+            "evidence": [
+                {"evidence_id": "EV-1"},
+                {"evidence_id": "EV-2"},
+            ],
+            "specialized_hardware_analysis": {
+                "analyzer_versions": {},
+                "analyzer_rule_versions": {},
+                "analyzers": [{
+                    "evidence": [
+                        {"evidence_id": "EV-1"},
+                        {"evidence_id": "EV-2"},
+                    ],
+                }],
+            },
         }
 
         with patch(
@@ -256,7 +270,7 @@ class AnalysisHistoryAPITests(unittest.TestCase):
         self.assertEqual(payload["title"], analysis_result["title"])
         self.assertEqual(payload["summary"], analysis_result["summary"])
         context = payload["analysis_context"]
-        self.assertEqual(context["contract_version"], "1.0.0")
+        self.assertEqual(context["contract_version"], "1.1.0")
         self.assertEqual(context["orchestrator"]["id"], "hardware_upload_analysis")
         self.assertEqual(context["source"]["filename"], "production.csv")
         self.assertEqual(len(context["source"]["sha256"]), 64)
@@ -265,6 +279,8 @@ class AnalysisHistoryAPITests(unittest.TestCase):
             len(b"Model,Production\nA,100\n"),
         )
         self.assertEqual(context["pipeline"]["ai_status"], "not_reported")
+        self.assertIn("rule_versions", context["pipeline"])
+        self.assertEqual(context["pipeline"]["evidence_reference_count"], 2)
         UUID(context["run_id"])
         self.assertTrue(response.headers.get("X-Request-ID"))
         self.assertIsNotNone(payload["analysis_history_id"])
@@ -273,6 +289,14 @@ class AnalysisHistoryAPITests(unittest.TestCase):
             self.assertIsNotNone(history)
             assert history is not None
             self.assertEqual(history.analysis_type, "hardware_analysis")
+            self.assertEqual(
+                history.result_data["analysis_type"],
+                history.analysis_type,
+            )
+            self.assertEqual(
+                history.result_data["analysis_contract"]["contract_version"],
+                "1.0.0",
+            )
             self.assertEqual(history.source_filename, "production.csv")
             self.assertEqual(history.summary, "Analysis summary.")
             self.assertEqual(
@@ -285,7 +309,7 @@ class AnalysisHistoryAPITests(unittest.TestCase):
             )
             self.assertEqual(
                 history.algorithm_version,
-                "hardware-upload-orchestrator-1.0.0",
+                "hardware-upload-orchestrator-1.1.0",
             )
         history_response = self.client.get(
             f"/api/history/{payload['analysis_history_id']}"
@@ -294,6 +318,10 @@ class AnalysisHistoryAPITests(unittest.TestCase):
         self.assertEqual(
             history_response.json()["result_data"]["analysis_context"]["run_id"],
             context["run_id"],
+        )
+        self.assertEqual(
+            history_response.json()["algorithm_version"],
+            "hardware-upload-orchestrator-1.1.0",
         )
 
     def test_hardware_analyze_does_not_expose_internal_errors(self):

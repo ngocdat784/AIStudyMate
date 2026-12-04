@@ -40,6 +40,17 @@ def load_knowledge_json(relative_path: str) -> dict[str, Any]:
     return data
 
 
+@lru_cache(maxsize=1)
+def _attribute_metadata_by_id() -> dict[str, dict[str, Any]]:
+    return {
+        str(attribute["id"]): attribute
+        for attribute in load_knowledge_json(
+            "dictionaries/attribute_dictionary.json"
+        ).get("attributes", [])
+        if attribute.get("id")
+    }
+
+
 def _normalize_header(value: Any) -> str:
     return re.sub(
         r"[\W]+",
@@ -184,7 +195,18 @@ def _infer_unknown_field(
 
 
 def _semantic_label_key(value: Any) -> str:
-    text = re.sub(r"\s*[\[(][^\])]+[\])]\s*$", "", str(value).strip())
+    text = str(value).strip()
+    from app.services.hardware_measurement_intelligence import unit_from_header
+
+    header_unit = unit_from_header(text)
+    if header_unit:
+        text = re.sub(
+            rf"(?:\s+|\[|\(){re.escape(header_unit)}\s*[\])]*$",
+            "",
+            text,
+            flags=re.IGNORECASE,
+        )
+    text = re.sub(r"\s*[\[(][^\])]+[\])]\s*$", "", text)
     return _normalize_header(text).replace("_", " ")
 
 
@@ -208,7 +230,12 @@ def _semantic_rules_for_label(
 
 
 def _unit_dimension(unit: Any) -> str | None:
-    normalized_unit = normalize_unit_label(str(unit)) if unit is not None else None
+    try:
+        normalized_unit = (
+            normalize_unit_label(str(unit)) if unit is not None else None
+        )
+    except ValueError:
+        return None
     if normalized_unit is None:
         return None
     normalization = load_knowledge_json(
@@ -276,7 +303,10 @@ def _resolve_semantic_attribute(
             "matched_alias": alias,
             "target_attribute": str(target),
             "unit_dimension": dimension,
-            "confidence": "high",
+            "confidence": 0.99,
+            "confidence_level": "high",
+            "mapping_method": "contextual_rule",
+            "unit": str(units[0]) if units else None,
             "evidence": {
                 "matched_label": str(label),
                 "unit_dimension": dimension,
@@ -286,7 +316,58 @@ def _resolve_semantic_attribute(
     targets = {item["target_attribute"] for item in matches}
     if len(targets) != 1:
         return None
-    return max(matches, key=lambda item: len(item["matched_alias"]))
+    result = max(matches, key=lambda item: len(item["matched_alias"]))
+    attribute = _attribute_metadata_by_id().get(
+        result["target_attribute"],
+        {},
+    )
+    result["value_type"] = attribute.get("data_type", "unknown")
+    result["data_type"] = attribute.get(
+        "value_kind",
+        "version"
+        if result["target_attribute"].endswith("_version")
+        or ".version" in result["target_attribute"]
+        else "measurement"
+        if result.get("unit_dimension")
+        else "categorical",
+    )
+    result["value_kind"] = result["data_type"]
+    result["entity"] = _semantic_entity(
+        result["target_attribute"],
+        str(attribute.get("category", "")),
+    )
+    result["requires_review"] = False
+    return result
+
+
+def _semantic_entity(attribute: str, category: str = "") -> str:
+    normalized = attribute.casefold()
+    if normalized.startswith("memory.vram") or normalized in {
+        "gpu.vram_capacity",
+        "gpu.vram_used",
+    }:
+        return "gpu_memory"
+    if normalized.startswith("memory.system") or normalized.startswith("memory."):
+        return "system_memory"
+    if normalized.startswith("cpu") or category == "cpu":
+        return "cpu"
+    if normalized.startswith("gpu") or category == "gpu":
+        return "gpu"
+    if normalized.startswith("storage"):
+        return "storage"
+    if normalized.startswith(("bios", "smbios", "firmware")):
+        return "firmware"
+    if normalized.startswith("power_thermal."):
+        if "gpu" in normalized:
+            return "gpu"
+        if "memory" in normalized:
+            return "system_memory"
+        if "storage" in normalized:
+            return "storage"
+        if "cpu" in normalized:
+            return "cpu"
+        return "system"
+    return category or "system"
 
 
 def _context_columns(dataframe: pd.DataFrame) -> list[str]:
@@ -426,7 +507,11 @@ def _taxonomy_profile(dataframe: pd.DataFrame) -> dict[str, Any]:
     }
 
 
-def profile_hardware_dataframe(dataframe: pd.DataFrame) -> dict[str, Any]:
+def profile_hardware_dataframe(
+    dataframe: pd.DataFrame,
+    *,
+    reference_context: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     aliases = get_knowledge_column_aliases()
     alias_to_target: dict[str, str] = {}
     for target, names in aliases.items():
@@ -442,7 +527,7 @@ def profile_hardware_dataframe(dataframe: pd.DataFrame) -> dict[str, Any]:
     column_mapping: dict[str, str] = {}
     unknown_fields: list[dict[str, Any]] = []
     mapped_categories: set[str] = set()
-    unit_mappings: list[dict[str, str]] = []
+    unit_mappings: list[dict[str, Any]] = []
     recognized_sensors: list[dict[str, str]] = []
     semantic_mappings: list[dict[str, Any]] = []
     unresolved_semantics: list[dict[str, Any]] = []
@@ -453,6 +538,11 @@ def profile_hardware_dataframe(dataframe: pd.DataFrame) -> dict[str, Any]:
     attribute_categories = {
         str(attribute.get("id")): str(attribute.get("category"))
         for attribute in attribute_dictionary.get("attributes", [])
+    }
+    attribute_metadata = {
+        str(attribute.get("id")): attribute
+        for attribute in attribute_dictionary.get("attributes", [])
+        if attribute.get("id")
     }
     normalized_columns = {
         _normalize_header(column): str(column)
@@ -520,7 +610,17 @@ def profile_hardware_dataframe(dataframe: pd.DataFrame) -> dict[str, Any]:
         source_column: str,
         source_unit: str,
     ) -> None:
-        normalized_unit = normalize_unit_label(source_unit)
+        try:
+            normalized_unit = normalize_unit_label(source_unit)
+        except ValueError:
+            unit_mappings.append({
+                "source_column": source_column,
+                "source_unit": source_unit,
+                "normalized_unit": "",
+                "normalization_changed": False,
+                "requires_review": True,
+            })
+            return
         if normalized_unit is None or (
             normalized_unit == source_unit
             and source_unit.casefold() not in known_units
@@ -535,12 +635,11 @@ def profile_hardware_dataframe(dataframe: pd.DataFrame) -> dict[str, Any]:
 
     def semantic_units(column: str, row_index: Any) -> list[Any]:
         units: list[Any] = []
-        header_unit = re.search(
-            r"[\[(]([^\])]+)[\])]\s*$",
-            column,
-        )
+        from app.services.hardware_measurement_intelligence import unit_from_header
+
+        header_unit = unit_from_header(column)
         if header_unit:
-            units.append(header_unit.group(1).strip())
+            units.append(header_unit)
         has_row_metric_structure = sensor_column is not None
         if has_row_metric_structure or len(numeric_columns) == 1:
             for unit_column in unit_columns:
@@ -593,6 +692,7 @@ def profile_hardware_dataframe(dataframe: pd.DataFrame) -> dict[str, Any]:
         source = str(column)
         if source not in guarded_semantic_columns:
             continue
+        record_sensor_matches(source, _match_sensors(source))
         mappings = []
         nonempty_rows = [
             row_index
@@ -634,6 +734,8 @@ def profile_hardware_dataframe(dataframe: pd.DataFrame) -> dict[str, Any]:
                     "Required explicit unit dimension or hardware context "
                     "was missing, conflicting, or inconsistent."
                 ),
+                "mapping_method": "unresolved",
+                "requires_review": True,
             })
 
     for column in dataframe.columns:
@@ -833,9 +935,195 @@ def profile_hardware_dataframe(dataframe: pd.DataFrame) -> dict[str, Any]:
                 },
             })
 
+    from app.services.hardware_data_quality import (
+        classify_value_state,
+        validate_hardware_data_quality,
+    )
+    from app.services.hardware_measurement_intelligence import (
+        normalize_measurement,
+        unit_dimension,
+        unit_from_header,
+    )
+
+    def semantic_data_type(attribute: dict[str, Any], target: str) -> str:
+        value_kind = attribute.get("value_kind")
+        if value_kind:
+            return str(value_kind)
+        if target.endswith("_version") or ".version" in target:
+            return "version"
+        if attribute.get("unit") or expected_measurement_dimension(
+            target,
+            attribute,
+        ):
+            return "measurement"
+        primitive_type = str(attribute.get("data_type", "string"))
+        if primitive_type in {"number", "integer"}:
+            return "measurement"
+        if primitive_type == "boolean":
+            return "boolean"
+        if primitive_type == "identifier":
+            return "identifier"
+        if primitive_type in {"object", "array"}:
+            return "structured"
+        return "categorical"
+
+    def expected_measurement_dimension(
+        target: str,
+        attribute: dict[str, Any],
+    ) -> str | None:
+        declared_unit = attribute.get("unit")
+        if declared_unit:
+            dimension = unit_dimension(str(declared_unit))
+            if dimension:
+                return dimension
+        normalized_target = target.casefold()
+        for marker, dimension in (
+            ("temperature", "temperature"),
+            ("frequency", "frequency"),
+            ("clock", "frequency"),
+            ("power", "power"),
+            ("tdp", "power"),
+            ("voltage", "voltage"),
+            ("current", "current"),
+            ("fan_speed", "rotation"),
+            ("pump_speed", "rotation"),
+            ("capacity", "information"),
+            ("vram_used", "information"),
+            ("data_rate", "data_rate"),
+            ("system_speed", "data_rate"),
+            ("bandwidth", "data_rate"),
+            ("percentage", "percentage"),
+            ("utilization", "percentage"),
+            ("percent", "percentage"),
+        ):
+            if marker in normalized_target:
+                return dimension
+        return None
+
+    column_semantics: list[dict[str, Any]] = []
+    measurement_normalizations: list[dict[str, Any]] = []
+    unit_mapping_keys = {
+        (item["source_column"], item["source_unit"])
+        for item in unit_mappings
+    }
+    contextual_columns = {
+        str(item["source_column"])
+        for item in semantic_mappings
+        if item.get("source_column")
+    }
+    device_id_column = next(
+        (
+            str(column)
+            for column in dataframe.columns
+            if _normalize_header(column) in {
+                "device_id",
+                "hardware_device_id",
+                "asset_id",
+            }
+        ),
+        None,
+    )
+    for source, mapped_target in column_mapping.items():
+        target = mapped_target.removeprefix("attributes.")
+        attribute = attribute_metadata.get(target, {})
+        data_type = semantic_data_type(attribute, target)
+        expected_dimension = expected_measurement_dimension(target, attribute)
+        source_unit = unit_from_header(source)
+        mapping_method = (
+            "contextual_rule"
+            if source in contextual_columns
+            else "semantic_alias"
+        )
+        column_semantics.append({
+            "source_column": source,
+            "canonical_field": target,
+            "entity": _semantic_entity(
+                target,
+                str(attribute.get("category", "")),
+            ),
+            "data_type": data_type,
+            "value_type": str(attribute.get("data_type", "unknown")),
+            "unit": source_unit,
+            "canonical_unit": attribute.get("unit"),
+            "confidence": 0.99 if mapping_method == "contextual_rule" else 0.98,
+            "mapping_method": mapping_method,
+            "requires_review": False,
+        })
+        if source_unit and (source, source_unit) not in unit_mapping_keys:
+            append_unit_mapping(source, source_unit)
+            unit_mapping_keys.add((source, source_unit))
+        if data_type != "measurement":
+            continue
+        for row_position, (row_index, raw_value) in enumerate(
+            dataframe[source].items()
+        ):
+            if classify_value_state(raw_value) != "present":
+                continue
+            row_unit = source_unit
+            if row_unit is None and (sensor_column or len(numeric_columns) == 1):
+                for unit_column in unit_columns:
+                    candidate = dataframe.at[row_index, unit_column]
+                    if not _is_missing_scalar(candidate) and str(candidate).strip():
+                        row_unit = str(candidate).strip()
+                        break
+            normalized = normalize_measurement(
+                raw_value,
+                row_unit,
+                expected_dimension=expected_dimension,
+            )
+            if normalized["status"] == "invalid_numeric":
+                measurement_normalizations.append({
+                    **normalized,
+                    "source_column": source,
+                    "source_row": row_position + 2,
+                    "canonical_field": target,
+                })
+                continue
+            if (
+                normalized["status"] == "missing_unit"
+                and normalized["numeric_value"] is None
+            ):
+                continue
+            measurement_normalizations.append({
+                **normalized,
+                "source_column": source,
+                "source_row": row_position + 2,
+                "canonical_field": target,
+                "device_id": (
+                    str(dataframe.iloc[row_position][device_id_column]).strip()
+                    if device_id_column
+                    and not _is_missing_scalar(
+                        dataframe.iloc[row_position][device_id_column]
+                    )
+                    else None
+                ),
+            })
+
+    for item in semantic_mappings:
+        if "confidence" in item and isinstance(item["confidence"], str):
+            item["confidence_level"] = item["confidence"]
+            item["confidence"] = 0.99
+
+    hardware_data_quality = validate_hardware_data_quality(
+        dataframe,
+        column_mapping=column_mapping,
+        column_semantics=column_semantics,
+        measurement_normalizations=measurement_normalizations,
+        reference_context=reference_context,
+    )
     taxonomy_profile = _taxonomy_profile(dataframe)
     return {
         "schema_version": "1.0.0",
+        "rule_versions": {
+            "semantic_mapping": load_knowledge_json(
+                "dictionaries/semantic_attribute_rules.json"
+            ).get("version", "unversioned"),
+            "unit_normalization": unit_dictionary.get("version", "unversioned"),
+            "hardware_data_quality": hardware_data_quality.get(
+                "rule_version",
+                "unversioned",
+            ),
+        },
         "raw_columns": [str(column) for column in dataframe.columns],
         "column_mapping": column_mapping,
         "unknown_fields": unknown_fields,
@@ -843,9 +1131,12 @@ def profile_hardware_dataframe(dataframe: pd.DataFrame) -> dict[str, Any]:
         "recognized_sensors": recognized_sensors,
         "semantic_mappings": semantic_mappings,
         "unresolved_semantics": unresolved_semantics,
+        "column_semantics": column_semantics,
         "taxonomy": taxonomy_profile,
         "semantic_relationships": semantic_relationships,
         "unit_mappings": unit_mappings,
+        "measurement_normalizations": measurement_normalizations,
+        "data_quality": hardware_data_quality,
         "row_count": len(dataframe.index),
         "raw_values_preserved": True,
     }
@@ -861,6 +1152,15 @@ def normalize_unit_label(unit: str | None) -> str | None:
     normalization = data.get("normalization")
     if not isinstance(normalization, dict):
         raise ValueError("Unit dictionary must define a normalization object.")
+    exact_matches = {
+        canonical
+        for unit_aliases in normalization.values()
+        if isinstance(unit_aliases, dict)
+        for canonical in unit_aliases
+        if value == canonical
+    }
+    if len(exact_matches) == 1:
+        return next(iter(exact_matches))
     normalized = value.casefold()
     matches = {
         canonical

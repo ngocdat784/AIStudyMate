@@ -270,6 +270,8 @@ def _parse_delimited(content: bytes) -> list[pd.DataFrame]:
                 header=None,
                 dtype=object,
                 engine="python",
+                keep_default_na=False,
+                na_values=[""],
                 nrows=100_000,
             )
         except Exception:
@@ -294,6 +296,8 @@ def _parse_delimited(content: bytes) -> list[pd.DataFrame]:
             header=0,
             dtype=object,
             engine="python",
+            keep_default_na=False,
+            na_values=[""],
             nrows=100_000,
         )
     except Exception:

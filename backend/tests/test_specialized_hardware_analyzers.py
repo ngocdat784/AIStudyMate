@@ -51,7 +51,7 @@ def test_all_ten_analyzers_have_distinct_inputs_and_shared_output_schema():
     }) == 10
     assert result["analyzer_count"] == 10
     assert result["orchestrator_id"] == "specialized_hardware_analysis"
-    assert result["orchestrator_version"] == "1.2.0"
+    assert result["orchestrator_version"] == "1.3.0"
     assert set(result["analyzer_versions"]) == {
         "cpu",
         "gpu",
@@ -72,8 +72,16 @@ def test_all_ten_analyzers_have_distinct_inputs_and_shared_output_schema():
         item["analyzer_version"] == result["analyzer_versions"][item["analyzer_id"]]
         for item in result["analyzers"]
     )
+    assert set(result["analyzer_rule_versions"]) == set(result["analyzer_versions"])
     assert all(
         item["status"] == "insufficient_data"
+        for item in result["analyzers"]
+    )
+    assert all(
+        item["rule_version"] == result["analyzer_rule_versions"][item["analyzer_id"]]
+        and item["status_reason"]
+        and item["contract"]["required_inputs"]
+        and item["contract"]["error_behavior"]
         for item in result["analyzers"]
     )
 
@@ -100,6 +108,20 @@ def test_inventory_mapping_preserves_component_versions_and_temperature_evidence
     )
     assert profile["column_mapping"]["GPU Memory GB"] == (
         "attributes.memory.vram_capacity"
+    )
+    semantics = {
+        item["source_column"]: item
+        for item in profile["column_semantics"]
+    }
+    assert semantics["BIOS Version"]["data_type"] == "version"
+    assert semantics["SMBIOS Version"]["canonical_field"] == "smbios_version"
+    assert semantics["GPU Memory GB"]["entity"] == "gpu_memory"
+    assert semantics["RAM Capacity GB"]["entity"] == "system_memory"
+    assert semantics["CPU Temperature C"]["entity"] == "cpu"
+    assert all(
+        isinstance(item["confidence"], float)
+        and 0 <= item["confidence"] <= 1
+        for item in profile["column_semantics"]
     )
     components = {
         item["id"]: item
@@ -178,6 +200,28 @@ def test_hardware_topic_cpu_count_uses_populated_cpu_model_columns():
     assert result["domain_analyses"]["cpu"]["metrics"]["matched_records"][
         "value"
     ] == 2
+    assert result["evidence"]
+    assert result["evidence_traceability"]["reference_count"] == len(
+        result["evidence"]
+    )
+
+
+def test_five_cpu_inventory_rows_count_as_five_records():
+    result = analyze_hardware_dataframe(pd.DataFrame({
+        "Device ID": [f"HW-{index:03d}" for index in range(1, 6)],
+        "CPU Model": [
+            "Xeon W5-2455X",
+            "Xeon W3-2435",
+            "Core i9-14900K",
+            "Xeon Gold 6430",
+            "Ryzen 9 7900",
+        ],
+    }))
+
+    assert result["domain_analyses"]["cpu"]["metrics"]["matched_records"][
+        "value"
+    ] == 5
+    assert result["evidence_traceability"]["status"] == "available"
 
 
 def test_positive_memory_errors_create_a_warning_without_index_errors():
@@ -319,7 +363,7 @@ def test_cpu_thread_warning_compares_counts_within_each_device_row():
     }
 
 
-def test_power_limit_comparison_requires_matching_explicit_units():
+def test_power_limit_comparison_normalizes_compatible_explicit_units():
     mismatched = analyze_specialized_hardware(
         pd.DataFrame({
             "Output Power (W)": [900],
@@ -333,17 +377,26 @@ def test_power_limit_comparison_requires_matching_explicit_units():
         })
     )
 
-    assert not any(
-        item["id"] == "power_limit_exceeded"
+    converted_finding = next(
+        item
         for item in _analyzer(mismatched, "power")["findings"]
+        if item["id"] == "power_limit_exceeded"
     )
+    normalized_values = {
+        item["attribute"]: item["normalized_value"]
+        for item in converted_finding["evidence"]
+    }
+    assert normalized_values == {
+        "power_thermal.output_power": 900.0,
+        "power_thermal.power_limit": 750.0,
+    }
     assert any(
         item["id"] == "power_limit_exceeded"
         for item in _analyzer(matching, "power")["findings"]
     )
 
 
-def test_temperature_checks_do_not_compare_or_aggregate_mixed_units():
+def test_temperature_checks_normalize_mixed_units_and_preserve_raw_values():
     result = analyze_specialized_hardware(
         pd.DataFrame({
             "Sensor": [
@@ -359,8 +412,12 @@ def test_temperature_checks_do_not_compare_or_aggregate_mixed_units():
     thermal = _analyzer(result, "thermal")
     summary = thermal["metrics"]["cpu.package_temperature"]
 
-    assert summary["numeric_aggregation_status"] == "not_comparable_units"
-    assert summary["maximum"] is None
+    assert summary["numeric_aggregation_status"] == "comparable"
+    assert summary["maximum"] == 90
+    fahrenheit_observation = summary["observations"][1]
+    assert fahrenheit_observation["raw_value"] == 105
+    assert fahrenheit_observation["normalized_unit"] == "Cel"
+    assert fahrenheit_observation["normalized_value"] == 40.55555555555556
     assert not any(
         item["rule_id"] == "cpu_package_temperature_screen"
         for item in cpu["anomalies"]

@@ -33,6 +33,7 @@ def _serialize_history(
         "summary": history.summary,
         "source_filename": history.source_filename,
         "dataset_id": history.dataset_id,
+        "algorithm_version": history.algorithm_version,
         "created_at": (
             created_at.isoformat() if created_at is not None else None
         ),

@@ -73,8 +73,8 @@ Các endpoint `/api/hardware/*` cần đăng nhập bằng admin/operator.
 | `GET /api/hardware/jobs` | Query `page=1`, `page_size=20`. |
 | `GET /api/hardware/jobs/{job_id}` | Path `job_id` lấy từ response tạo job; lặp lại GET để theo dõi trạng thái. |
 | `POST /api/hardware/analyze-multiple` | Form `files`: thêm 2–10 file; tổng dung lượng tối đa 25 MiB. Kết quả `hardware_multi_file` phân tích riêng inventory/test suite; dữ liệu sản xuất tương thích trả về `manufacturing_multi_file` và `dataset_id`. |
-| `POST /api/hardware/compare` | Form `file`, rồi nhập `model_a` và `model_b`; hoặc dùng danh sách `model_names`, không nhập đồng thời cả hai kiểu. |
-| `POST /api/hardware/compare-periods` | Form: `file`, `period_a_start`, `period_a_end`, `period_b_start`, `period_b_end` theo `YYYY-MM-DD`; `dimension` tùy chọn. |
+| `POST /api/hardware/compare` | Form `file`; nhập `model_a` và `model_b` hoặc lặp `model_names` (không dùng đồng thời; trường cặp để trống được bỏ qua). Nếu có cột `Production`, endpoint so sánh KPI sản xuất (Defects/Downtime tùy chọn). Nếu không có `Production`, endpoint so sánh thuộc tính inventory của cùng cột model, ví dụ chọn CPU trong `CPU Model`; kết quả giữ nguyên giá trị và số dòng nguồn, không suy luận benchmark hay tương thích. |
+| `POST /api/hardware/compare-periods` | Form: `file`, `period_a_start`, `period_a_end`, `period_b_start`, `period_b_end` theo `YYYY-MM-DD`; `dimension` tùy chọn. Chỉ dùng với dữ liệu KPI có `Production` và ngày ghi nhận/snapshot theo từng dòng. `BIOS Date` không phải thời gian snapshot; inventory tĩnh dùng `/api/hardware/compare` để đối chiếu thông số. |
 | `POST /api/hardware/trends` | JSON: `dataset_id`, `granularity` (`day`, `week`, `month`); tùy chọn `start_date`, `end_date`. |
 | `POST /api/hardware/evaluate-intervention` | JSON: `dataset_id`, `before_start_date`, `before_end_date`, `after_start_date`, `after_end_date`; `model` tùy chọn. |
 | `GET /api/hardware/standards` | Không có body; trả metadata standards pack. |
@@ -107,6 +107,44 @@ Ví dụ trend:
   "end_date": "2026-11-30"
 }
 ```
+
+### Kiểm tra độ tin cậy của kết quả
+
+Sau `POST /api/hardware/analyze`, kiểm tra các trường sau trong response:
+
+- `analysis_type` phải giống `analysis_type` trong
+  `result_data` của `GET /api/history/{history_id}`.
+- `analysis_context.pipeline.analyzer_versions` và `rule_versions` ghi lại
+  phiên bản đang chạy. Chi tiết history trả `algorithm_version` và
+  `result_data.analysis_contract.rule_versions`.
+- `evidence` cấp cao nhất phải tổng hợp evidence từ analyzer; nếu không có,
+  `evidence_traceability` phải giải thích trạng thái đó.
+- `result_data.analysis_contract.execution_status` phân biệt
+  `insufficient_data` với lỗi thực thi. Đừng xem `insufficient_data` là lỗi
+  HTTP hoặc bằng chứng analyzer bị hỏng.
+- Mỗi phép đổi đơn vị phải giữ `value_raw`, `unit_raw`, `normalized_value`,
+  `normalized_unit`, `conversion_method`, `conversion_rule_id` và
+  `conversion_rule_version`.
+- `hardware_standards.detected_standards` chỉ biểu thị tín hiệu nhận diện;
+  `compliance_status: not_assessed` không xác nhận compliance.
+
+Với inventory test có 5 thiết bị, có thể kiểm tra cụ thể:
+
+1. `domain_analyses.cpu.metrics.matched_records.value` là `5`.
+2. `hardware_profile.column_mapping` ánh xạ riêng `BIOS Version` sang
+   `attributes.bios_version` và `SMBIOS Version` sang
+   `attributes.smbios_version`.
+3. `recognized_sensors` có `cpu_temperature`, `gpu_temperature`,
+   `memory_temperature`, `storage_temperature` và `fan_speed` riêng biệt.
+4. `GPU Memory GB`/`GPU VRAM GB` được phân loại là GPU memory; RAM hệ thống
+   vẫn giữ các trường `memory.system_*`.
+5. Nếu giá trị Storage Interface chỉ là NVMe/SATA, SAS không được phát hiện.
+   `NVMe Version` không tự xác nhận NVMe Base Specification.
+6. Trạng thái `Warning` phải tạo finding `device_health_status` có evidence
+   nguồn và yêu cầu review, không tự kết luận phần cứng đã hỏng.
+7. Không có timestamp đo lường hoặc workload/benchmark tương đương thì các
+   phân tích xu hướng và benchmark phải báo thiếu dữ liệu, không tạo dữ liệu
+   giả lập.
 
 ## 4. Production, quality và các analyzer theo miền
 

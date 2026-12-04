@@ -1,9 +1,9 @@
 {
   "pack_id": "hardwareai-knowledge-foundation",
-  "pack_version": "1.18.0",
+  "pack_version": "1.19.0",
   "schema_version": "1.0.0",
-  "created_at": "2026-12-03",
-  "status": "workbook_semantic_mapping_and_evidence_corrections",
+  "created_at": "2026-12-04",
+  "status": "analysis_contract_and_rule_versioning",
   "documents_embedded": false,
-  "notes": "Separates BIOS and SMBIOS version semantics, distinguishes system RAM from GPU memory and component temperatures, tightens SAS and NVMe standard evidence, improves workbook semantic mappings, exposes source-linked evidence, and emits structured firmware and device-status findings."
+  "notes": "Applies a persisted analysis reliability contract; records analyzer, rule, and unit-conversion versions; aggregates source evidence; distinguishes insufficient data from execution failures; prevents NVMe Version alone from implying NVMe Base Specification; and keeps standards detection distinct from compliance."
 }

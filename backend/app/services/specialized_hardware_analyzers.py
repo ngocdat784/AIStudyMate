@@ -13,6 +13,10 @@ from app.services.hardware_knowledge_base import (
     normalize_unit_label,
     profile_hardware_dataframe,
 )
+from app.services.hardware_measurement_intelligence import (
+    normalize_measurement,
+    unit_from_header,
+)
 from app.services.telemetry_interoperability import (
     validate_instance_against_schema,
 )
@@ -39,7 +43,8 @@ class AnalyzerDefinition:
     attributes: dict[str, tuple[str, ...]]
     dimensions: dict[str, str]
     method: str
-    version: str = "1.2.0"
+    version: str = "1.3.0"
+    rule_version: str = "1.0.0"
 
 
 _DEFINITIONS = (
@@ -412,8 +417,15 @@ def _is_version_attribute(attribute: str) -> bool:
 
 
 def _unit_dimension(unit: Any) -> str | None:
-    normalized = normalize_unit_label(str(unit)) if unit is not None else None
+    normalized = _safe_unit_label(str(unit)) if unit is not None else None
     return _UNIT_DIMENSIONS.get(normalized.casefold()) if normalized else None
+
+
+def _safe_unit_label(unit: str | None) -> str | None:
+    try:
+        return normalize_unit_label(unit)
+    except ValueError:
+        return None
 
 
 def _input_schema(definition: AnalyzerDefinition) -> dict[str, Any]:
@@ -524,9 +536,9 @@ def _unit_for_column(
     sensor_column: str | None,
     numeric_column_count: int,
 ) -> str | None:
-    header_unit = re.search(r"[\[(]([^\])]+)[\])]\s*$", column)
+    header_unit = unit_from_header(column)
     if header_unit:
-        return header_unit.group(1).strip()
+        return header_unit
     common_suffix_unit = re.search(
         r"\s+(%|percent|percentage|GHz|MHz|kHz|Hz|MT/s|GT/s|Gb/s|GB/s|"
         r"TB|GB|MB|KB|rpm|W|mW|V|mV|A|mA)\s*$",
@@ -656,15 +668,19 @@ def _build_input(
         if _is_version_attribute(attribute):
             retained_value = str(retained_value)
         expected_dimension = definition.dimensions.get(attribute)
-        observed_dimension = _unit_dimension(unit)
-        compatibility = (
-            "unknown"
-            if expected_dimension is None or observed_dimension is None
-            else (
-                "compatible"
-                if expected_dimension == observed_dimension
-                else "incompatible"
+        measurement = (
+            normalize_measurement(
+                retained_value,
+                unit,
+                expected_dimension=expected_dimension,
             )
+            if expected_dimension or unit
+            else None
+        )
+        compatibility = (
+            measurement["unit_compatibility"]
+            if measurement
+            else "unknown"
         )
         item = {
             "attribute": attribute,
@@ -672,11 +688,25 @@ def _build_input(
             "source_row": source_row,
             "raw_value": retained_value,
             "unit_raw": unit,
-            "unit": normalize_unit_label(unit),
+            "unit": _safe_unit_label(unit),
             "unit_compatibility": compatibility,
             "matched_alias": matched_alias,
             "context": context,
         }
+        if measurement:
+            item.update({
+                "numeric_value": measurement["numeric_value"],
+                "normalized_value": measurement["normalized_value"],
+                "normalized_unit": measurement["normalized_unit"],
+                "unit_dimension": measurement["unit_dimension"],
+                "conversion_applied": measurement["conversion_applied"],
+                "conversion_method": measurement["conversion_method"],
+                "conversion_rule_id": measurement["conversion_rule_id"],
+                "conversion_rule_version": measurement[
+                    "conversion_rule_version"
+                ],
+                "measurement_status": measurement["status"],
+            })
         if device_id_column is not None:
             device_id = dataframe.iloc[row_position][device_id_column]
             if not _is_missing(device_id) and str(device_id).strip():
@@ -831,6 +861,23 @@ def _build_input(
     return input_data, evidence
 
 
+def _numeric_observation_value(item: dict[str, Any]) -> float | None:
+    if item.get("unit_compatibility") == "incompatible":
+        return None
+    normalized = item.get("normalized_value")
+    if normalized is not None:
+        return _number(normalized)
+    if item.get("measurement_status") in {
+        "unsupported_unit",
+        "ambiguous_unit",
+        "conflicting_units",
+        "invalid_conversion",
+        "incompatible_unit",
+    }:
+        return None
+    return _number(item["raw_value"])
+
+
 def _summarize_metrics(
     definition: AnalyzerDefinition,
     evidence: list[dict[str, Any]],
@@ -845,33 +892,56 @@ def _summarize_metrics(
         numbers = [] if is_version or is_bitfield else [
             number
             for item in items
-            if (number := _number(item["raw_value"])) is not None
+            if (number := _numeric_observation_value(item)) is not None
         ]
         numeric_items = [
             item for item in items
             if not is_version
             and not is_bitfield
-            and _number(item["raw_value"]) is not None
+            and _numeric_observation_value(item) is not None
         ]
         unit_keys = {
-            normalize_unit_label(item["unit_raw"])
-            if item.get("unit_raw")
-            else None
+            item.get("normalized_unit")
+            or (
+                _safe_unit_label(item["unit_raw"])
+                if item.get("unit_raw")
+                else None
+            )
             for item in numeric_items
         }
+        expected_dimension = definition.dimensions.get(attribute)
+        missing_explicit_units = expected_dimension is not None and any(
+            not item.get("unit_raw") for item in numeric_items
+        )
+        has_incompatible_measurement = any(
+            item.get("unit_compatibility") == "incompatible"
+            or item.get("measurement_status") in {
+                "unsupported_unit",
+                "conflicting_units",
+                "invalid_conversion",
+                "incompatible_unit",
+            }
+            for item in items
+        )
         is_device_score = attribute == "storage.health_percent" and len({
             str(item.get("device_id"))
             for item in items
             if item.get("device_id")
         }) > 1
-        comparable_units = len(unit_keys) <= 1 and not is_device_score
+        comparable_units = (
+            len(unit_keys) <= 1
+            and not missing_explicit_units
+            and not has_incompatible_measurement
+            and not is_device_score
+        )
         units = sorted({
             str(item["unit_raw"])
             for item in items
             if item.get("unit_raw")
         })
         normalized_units = {
-            normalize_unit_label(item["unit_raw"])
+            item.get("normalized_unit")
+            or _safe_unit_label(item["unit_raw"])
             for item in numeric_items
             if item.get("unit_raw")
         }
@@ -899,6 +969,14 @@ def _summarize_metrics(
                     "source_row": item["source_row"],
                     "unit": item.get("unit"),
                     "raw_value": item["raw_value"],
+                    "normalized_value": item.get("normalized_value"),
+                    "normalized_unit": item.get("normalized_unit"),
+                    "conversion_applied": item.get("conversion_applied", False),
+                    "conversion_method": item.get("conversion_method"),
+                    "conversion_rule_id": item.get("conversion_rule_id"),
+                    "conversion_rule_version": item.get(
+                        "conversion_rule_version"
+                    ),
                 }
                 for item in items
             ],
@@ -913,7 +991,7 @@ def _summarize_metrics(
                 if comparable_units
                 else "not_comparable_units"
             ),
-            "expected_unit_dimension": definition.dimensions.get(attribute),
+            "expected_unit_dimension": expected_dimension,
         }
     return summaries
 
@@ -943,11 +1021,14 @@ def _run_anomaly_checks(
                 required_unit is not None
                 and (
                     not item.get("unit_raw")
-                    or normalize_unit_label(item["unit_raw"]) != required_unit
+                    or (
+                        item.get("normalized_unit")
+                        or _safe_unit_label(item["unit_raw"])
+                    ) != required_unit
                 )
             ):
                 continue
-            number = _number(item["raw_value"])
+            number = _numeric_observation_value(item)
             if number is None:
                 continue
             if (minimum is not None and number < minimum) or (
@@ -1004,8 +1085,8 @@ def _run_anomaly_checks(
             thread_item = counts.get("cpu.threads")
             if core_item is None or thread_item is None:
                 continue
-            core_count = _number(core_item["raw_value"])
-            threads = _number(thread_item["raw_value"])
+            core_count = _numeric_observation_value(core_item)
+            threads = _numeric_observation_value(thread_item)
             if core_count is not None and threads is not None and threads < core_count:
                 findings.append({
                     "id": "cpu_threads_below_cores",
@@ -1023,7 +1104,7 @@ def _run_anomaly_checks(
         check_range("memory.data_rate", minimum=0, severity="error", rule_id="memory_data_rate_nonnegative", message="Memory data rate is negative.")
         check_status(("memory.stability_status",), ("fail", "error", "unstable"), rule_id="memory_stability_failure", message="Source reports a failed or unstable memory test.", severity="error")
         for item in evidence:
-            if item["attribute"] == "memory.error_count" and (_number(item["raw_value"]) or 0) > 0:
+            if item["attribute"] == "memory.error_count" and (_numeric_observation_value(item) or 0) > 0:
                 anomalies.append({
                     "rule_id": "memory_errors_reported",
                     "severity": "warning",
@@ -1037,7 +1118,7 @@ def _run_anomaly_checks(
         check_range("storage.available_spare", minimum=10, required_unit="%", severity="warning", rule_id="storage_available_spare_low", message="Available spare is below the generic 10% screening threshold.")
         check_range("storage.media_errors", minimum=0, severity="error", rule_id="storage_media_errors_nonnegative", message="Storage media error count is negative.")
         for item in evidence:
-            if item["attribute"] == "storage.media_errors" and (_number(item["raw_value"]) or 0) > 0:
+            if item["attribute"] == "storage.media_errors" and (_numeric_observation_value(item) or 0) > 0:
                 anomalies.append({
                     "rule_id": "storage_media_errors_reported",
                     "severity": "warning",
@@ -1129,7 +1210,8 @@ def _run_anomaly_checks(
                 and _unit_dimension(item["unit_raw"]) == "power"
             ):
                 observed_units.setdefault(item["attribute"], set()).add(
-                    normalize_unit_label(item["unit_raw"])
+                    item.get("normalized_unit")
+                    or _safe_unit_label(item["unit_raw"])
                 )
         units_match = (
             set(observed_units)
@@ -1169,6 +1251,8 @@ def _run_anomaly_checks(
             "cpu.package_temperature",
             "gpu_temperature",
             "power_thermal.temperature",
+            "power_thermal.memory_temperature",
+            "power_thermal.storage_temperature",
         }
         limit_attributes = {
             "cpu.thermal_limit",
@@ -1179,7 +1263,9 @@ def _run_anomaly_checks(
         for item in evidence:
             if not item.get("unit_raw"):
                 continue
-            unit = normalize_unit_label(item["unit_raw"])
+            unit = item.get("normalized_unit") or _safe_unit_label(
+                item["unit_raw"]
+            )
             if _unit_dimension(item["unit_raw"]) != "temperature":
                 continue
             if item["attribute"] in temperature_attributes:
@@ -1188,11 +1274,11 @@ def _run_anomaly_checks(
                 limits_by_unit.setdefault(unit, []).append(item)
         for unit in temperatures_by_unit.keys() & limits_by_unit.keys():
             temperature_values = [
-                _number(item["raw_value"])
+                _numeric_observation_value(item)
                 for item in temperatures_by_unit[unit]
             ]
             limit_values = [
-                _number(item["raw_value"])
+                _numeric_observation_value(item)
                 for item in limits_by_unit[unit]
             ]
             numeric_temperatures = [
@@ -1217,11 +1303,10 @@ def _run_anomaly_checks(
                 })
         check_status(("power_thermal.thermal_throttling",), ("true", "yes", "throttled", "active"), rule_id="thermal_throttling_reported", message="Source reports thermal throttling.")
         celsius_temperatures = [
-            _number(item["raw_value"])
+            _numeric_observation_value(item)
             for item in evidence
             if item["attribute"] in temperature_attributes
-            and item.get("unit_raw")
-            and normalize_unit_label(item["unit_raw"]) == "Cel"
+            and item.get("normalized_unit") == "Cel"
         ]
         celsius_temperatures = [
             value for value in celsius_temperatures if value is not None
@@ -1229,7 +1314,7 @@ def _run_anomaly_checks(
         hot = celsius_temperatures and max(celsius_temperatures) >= 85
         fan_stopped = any(
             item["attribute"] == "power_thermal.fan_speed"
-            and _number(item["raw_value"]) == 0
+            and _numeric_observation_value(item) == 0
             for item in evidence
         )
         if hot and fan_stopped:
@@ -1318,6 +1403,11 @@ def _analyze_one(
     schema = _input_schema(definition)
     input_data, evidence = _build_input(dataframe, definition, profile)
     validation = validate_instance_against_schema(input_data, schema)
+    if not validation["valid"]:
+        raise ValueError(
+            f"Specialized analyzer input failed its schema: "
+            f"{definition.analyzer_id}: {validation['errors']}"
+        )
     metrics = _summarize_metrics(definition, evidence)
     anomalies, findings = _run_anomaly_checks(
         definition.analyzer_id,
@@ -1325,6 +1415,13 @@ def _analyze_one(
         evidence,
     )
     present_attributes = sorted(metrics)
+    for item in [*findings, *anomalies]:
+        if not item.get("evidence"):
+            item["evidence_status"] = "not_applicable"
+            item["evidence_explanation"] = (
+                "This is a method or prerequisite note, not a claim about "
+                "an observed device condition."
+            )
     criteria = [
         {
             "id": "input_schema",
@@ -1376,11 +1473,35 @@ def _analyze_one(
     result = {
         "analyzer_id": definition.analyzer_id,
         "analyzer_version": definition.version,
+        "rule_version": definition.rule_version,
         "name": definition.name,
         "status": "completed" if present_attributes else "insufficient_data",
+        "status_reason": (
+            None
+            if present_attributes
+            else "No analyzer attributes were mapped from the available input."
+        ),
         "input_schema_id": schema["$id"],
         "output_schema_id": _OUTPUT_SCHEMA["$id"],
         "input_schema": schema,
+        "contract": {
+            "required_inputs": schema.get("required", []),
+            "prerequisites": [
+                "At least one analyzer attribute must map to source data for "
+                "a completed result.",
+                "A missing prerequisite is reported as insufficient_data, "
+                "not as an analyzer execution failure.",
+            ],
+            "limitations": [
+                "Detection does not establish standards compliance.",
+                "Correlation does not establish causation.",
+                "Accuracy is not certified without reviewed ground truth.",
+            ],
+            "error_behavior": (
+                "Invalid input or output schema raises ValueError; "
+                "insufficient data returns a valid result with its status."
+            ),
+        },
         "input_validation": validation,
         "attributes_present": present_attributes,
         "metrics": metrics,
@@ -1443,8 +1564,13 @@ def analyze_specialized_hardware(
     return {
         "schema_version": "1.0.0",
         "orchestrator_id": "specialized_hardware_analysis",
-        "orchestrator_version": "1.2.0",
+        "orchestrator_version": "1.3.0",
         "output_schema_id": _OUTPUT_SCHEMA["$id"],
+        "status": (
+            "completed"
+            if any(item["status"] == "completed" for item in analyzers)
+            else "insufficient_data"
+        ),
         "analyzer_count": len(analyzers),
         "completed_count": sum(
             analyzer["status"] == "completed"
@@ -1456,6 +1582,10 @@ def analyze_specialized_hardware(
         ),
         "analyzer_versions": {
             analyzer["analyzer_id"]: analyzer["analyzer_version"]
+            for analyzer in analyzers
+        },
+        "analyzer_rule_versions": {
+            analyzer["analyzer_id"]: analyzer["rule_version"]
             for analyzer in analyzers
         },
         "analyzers": analyzers,

@@ -66,11 +66,17 @@ _CANONICAL_UNIT_LABELS = {
     "mt_s": "MT/s",
     "mt/s": "MT/s",
     "gb_s": "GB/s",
-    "gb/s": "GB/s",
     "mb_s": "MB/s",
-    "mb/s": "MB/s",
     "pct": "%",
 }
+
+
+def _normalize_unit_or_preserve(unit: str) -> str:
+    try:
+        normalized = normalize_unit_label(unit)
+    except ValueError:
+        return unit
+    return normalized or _CANONICAL_UNIT_LABELS.get(unit.casefold(), unit)
 
 
 def _normalize_text(value: Any) -> str:
@@ -407,10 +413,7 @@ def _normalized_measurements(
             elif unit_key == "ma":
                 add(field, raw_value, unit, "A", value / 1000, "milliampere to ampere")
             else:
-                normalized_unit = (
-                    normalize_unit_label(unit)
-                    or _CANONICAL_UNIT_LABELS.get(unit_key, unit)
-                )
+                normalized_unit = _normalize_unit_or_preserve(unit)
                 add(field, raw_value, unit, normalized_unit, value, "explicit unit preserved")
         elif "capacitybytes" in normalized_field:
             add(
@@ -430,10 +433,7 @@ def _normalized_measurements(
                 value = _numeric(raw_value)
                 if value is not None:
                     unit = str(sibling_unit)
-                    normalized_unit = (
-                        normalize_unit_label(unit)
-                        or _CANONICAL_UNIT_LABELS.get(unit.casefold(), unit)
-                    )
+                    normalized_unit = _normalize_unit_or_preserve(unit)
                     add(
                         value_key,
                         raw_value,
