@@ -2870,6 +2870,8 @@ def _analyze_hardware_topics(
 def _analyze_hardware_only_dataset(
     dataframe: pd.DataFrame,
     classification: dict[str, Any],
+    *,
+    selected_analyzer_ids: set[str] | None = None,
 ) -> dict[str, Any]:
     nonempty_rows = pd.Series(
         [
@@ -2897,6 +2899,7 @@ def _analyze_hardware_only_dataset(
     specialized_hardware_analysis = analyze_specialized_hardware(
         dataframe,
         hardware_profile=hardware_profile,
+        selected_analyzer_ids=selected_analyzer_ids,
     )
     cross_domain_hardware_intelligence = analyze_cross_domain_hardware([{
         "source_id": str(
@@ -3059,6 +3062,8 @@ def _aggregate_hardware_evidence(result: dict[str, Any]) -> None:
 def _analyze_partial_hardware_dataset(
     dataframe: pd.DataFrame,
     classification: dict[str, Any],
+    *,
+    selected_analyzer_ids: set[str] | None = None,
 ) -> dict[str, Any]:
     unified_analysis = orchestrate_manufacturing_analysis(
         dataframe,
@@ -3117,6 +3122,7 @@ def _analyze_partial_hardware_dataset(
         analyze_specialized_hardware(
             dataframe,
             hardware_profile=hardware_profile,
+            selected_analyzer_ids=selected_analyzer_ids,
         )
         if hardware_profile["hardware_categories"]
         else None
@@ -3217,6 +3223,8 @@ def _analyze_partial_hardware_dataset(
 
 def analyze_hardware_dataframe(
     dataframe: pd.DataFrame,
+    *,
+    selected_analyzer_ids: set[str] | None = None,
 ) -> dict[str, Any]:
     classification = classify_analysis_dataset(dataframe)
     ensure_analysis_ready(classification, "general")
@@ -3225,8 +3233,13 @@ def analyze_hardware_dataframe(
             return _analyze_hardware_only_dataset(
                 dataframe,
                 classification,
+                selected_analyzer_ids=selected_analyzer_ids,
             )
-        return _analyze_partial_hardware_dataset(dataframe, classification)
+        return _analyze_partial_hardware_dataset(
+            dataframe,
+            classification,
+            selected_analyzer_ids=selected_analyzer_ids,
+        )
 
     kpis = calculate_hardware_kpis(
         dataframe
@@ -3346,6 +3359,7 @@ def analyze_hardware_dataframe(
         result["specialized_hardware_analysis"] = analyze_specialized_hardware(
             dataframe,
             hardware_profile=result["hardware_profile"],
+            selected_analyzer_ids=selected_analyzer_ids,
         )
     result["cross_domain_hardware_intelligence"] = None
     if has_cross_domain_hardware_signals(

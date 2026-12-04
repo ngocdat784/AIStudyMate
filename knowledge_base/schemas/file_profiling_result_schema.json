@@ -1,0 +1,241 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hardwareai.local/schemas/file_profiling_result_schema.json",
+  "title": "HardwareAI file profiling result",
+  "type": "object",
+  "required": [
+    "profile_id",
+    "filename",
+    "file_format",
+    "file_size",
+    "structure",
+    "classification",
+    "temporal",
+    "quality",
+    "unknown_fields",
+    "profiling_version",
+    "sheet_profiles"
+  ],
+  "properties": {
+    "profile_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "filename": {
+      "type": "string"
+    },
+    "file_format": {
+      "type": "string"
+    },
+    "file_size": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "structure": {
+      "type": "object",
+      "required": [
+        "row_count",
+        "column_count",
+        "sheet_count",
+        "table_count"
+      ],
+      "properties": {
+        "type": {
+          "type": "string"
+        },
+        "row_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "column_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sheet_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "empty_sheets": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "table_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "tables": {
+          "type": "array"
+        },
+        "headers": {
+          "type": "array"
+        }
+      },
+      "additionalProperties": true
+    },
+    "classification": {
+      "type": "object",
+      "required": [
+        "domains",
+        "data_types",
+        "value_types",
+        "entities"
+      ],
+      "properties": {
+        "domains": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "data_types": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "value_types": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "entities": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": true
+    },
+    "temporal": {
+      "type": "object",
+      "required": [
+        "has_timestamp",
+        "timestamp_columns"
+      ],
+      "properties": {
+        "has_timestamp": {
+          "type": "boolean"
+        },
+        "timestamp_columns": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "timezone_status": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": true
+    },
+    "quality": {
+      "type": "object",
+      "required": [
+        "status",
+        "missing_values",
+        "duplicate_rows"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "valid",
+            "warning",
+            "invalid"
+          ]
+        },
+        "missing_values": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "duplicate_rows": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "details": {
+          "type": "array"
+        }
+      },
+      "additionalProperties": true
+    },
+    "unknown_fields": {
+      "type": "array"
+    },
+    "profiling_version": {
+      "type": "string"
+    },
+    "preservation": {
+      "type": "object"
+    },
+    "unit_profile": {
+      "type": "array"
+    },
+    "hardware_profile": {
+      "type": "object"
+    },
+    "sheet_profiles": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "source_sheet",
+          "status",
+          "row_count",
+          "table_count",
+          "domains",
+          "data_types",
+          "entities",
+          "tables"
+        ],
+        "properties": {
+          "source_sheet": {
+            "type": "string"
+          },
+          "status": {
+            "enum": ["profiled", "empty"]
+          },
+          "row_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "table_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "domains": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "data_types": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "entities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tables": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "schema_detection": {
+      "type": "object"
+    }
+  },
+  "additionalProperties": true
+}

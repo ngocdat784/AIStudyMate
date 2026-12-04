@@ -1,9 +1,9 @@
 {
   "pack_id": "hardwareai-knowledge-foundation",
-  "pack_version": "1.19.0",
+  "pack_version": "1.21.0",
   "schema_version": "1.0.0",
   "created_at": "2026-12-04",
-  "status": "analysis_contract_and_rule_versioning",
+  "status": "file_profiling_and_analysis_routing",
   "documents_embedded": false,
-  "notes": "Applies a persisted analysis reliability contract; records analyzer, rule, and unit-conversion versions; aggregates source evidence; distinguishes insufficient data from execution failures; prevents NVMe Version alone from implying NVMe Base Specification; and keeps standards detection distinct from compliance."
+  "notes": "Applies a persisted analysis reliability contract; records analyzer, rule, and unit-conversion versions; aggregates source evidence; distinguishes insufficient data from execution failures; prevents NVMe Version alone from implying NVMe Base Specification; keeps standards detection distinct from compliance; and adds file profiling plus deterministic, contract-based analyzer routing."
 }

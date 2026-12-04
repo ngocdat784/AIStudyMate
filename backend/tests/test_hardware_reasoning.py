@@ -104,10 +104,9 @@ def test_reasoning_reports_static_value_conflicts_only_with_explicit_host_scope(
         }),
         "inventory-b.csv",
     )
+    cross_domain = analyze_cross_domain_hardware([first, second])
     result = build_hardware_reasoning({
-        "cross_domain_hardware_intelligence": (
-            analyze_cross_domain_hardware([first, second])
-        ),
+        "cross_domain_hardware_intelligence": cross_domain,
     })
 
     conflicts = result["epistemic_assessment"]["conflicting_sources"]
@@ -118,6 +117,9 @@ def test_reasoning_reports_static_value_conflicts_only_with_explicit_host_scope(
         item["evidence_ids"]
         for item in conflicts[0]["values"]
     )
+    cross_domain_reasoning = cross_domain["modules"]["reasoning"]
+    assert cross_domain_reasoning["contradictions"]
+    assert cross_domain_reasoning["recommendations"][0]["evidence_ids"]
 
 
 def test_dataframe_hardware_response_exposes_reasoning_pipeline():

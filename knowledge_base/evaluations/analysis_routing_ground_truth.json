@@ -1,0 +1,34 @@
+{
+  "suite_id": "analysis-routing-ground-truth",
+  "suite_version": "1.0.0",
+  "certification_note": "Small regression corpus for routing behavior; not a statistical accuracy certification.",
+  "cases": [
+    {
+      "case_id": "cpu-inventory-default-routing",
+      "filename": "cpu_inventory.csv",
+      "content": "Device ID,CPU Model,CPU Cores,CPU Threads\nHW-01,Intel Xeon W5-2455X,12,24\n",
+      "expected_selected_analyzer_ids": ["cpu"]
+    },
+    {
+      "case_id": "gpu-thermal-prompt-routing",
+      "filename": "gpu_telemetry.csv",
+      "content": "Device ID,GPU Model,GPU Temperature C\nHW-01,NVIDIA RTX 4000,68\n",
+      "custom_prompt": "Only analyze GPU temperature",
+      "expected_selected_analyzer_ids": ["gpu", "thermal"]
+    },
+    {
+      "case_id": "production-data-excludes-cpu",
+      "filename": "production.csv",
+      "content": "Date,Product,Production\n2026-12-01,Laptop,100\n",
+      "custom_prompt": "Analyze CPU inventory",
+      "expected_selected_analyzer_ids": []
+    },
+    {
+      "case_id": "cpu-prompt-does-not-activate-gpu",
+      "filename": "cpu_inventory.csv",
+      "content": "Device ID,CPU Model,CPU Cores,CPU Threads\nHW-02,AMD EPYC 9334,32,64\n",
+      "custom_prompt": "Analyze CPU only, not GPU",
+      "expected_selected_analyzer_ids": ["cpu"]
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://aistudymate.local/schemas/hardware-reasoning-output-1.0.json",
+  "$id": "https://aistudymate.local/schemas/hardware-reasoning-output-1.1.json",
   "title": "Evidence-grounded hardware reasoning output",
   "type": "object",
   "required": [
@@ -13,7 +13,7 @@
     "limitations"
   ],
   "properties": {
-    "schema_version": {"const": "1.0.0"},
+    "schema_version": {"const": "1.1.0"},
     "status": {
       "enum": ["evidence_available", "insufficient_evidence"]
     },

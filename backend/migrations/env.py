@@ -20,6 +20,8 @@ from app.models import (  # noqa: F401
     GovernedReportEdit,
     GovernedReportVersion,
     HardwareAnalysisJob,
+    HardwareTelemetryDataset,
+    HardwareTelemetryRecord,
     IntegrationConnector,
     IntegrationSyncRun,
     AlertUserDepartment,

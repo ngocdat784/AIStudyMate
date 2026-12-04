@@ -97,6 +97,28 @@ def test_workbook_combines_hardware_domains_and_preserves_sheet_evidence():
         and item["source_row"] == 2
         for item in cross_domain["evidence"]
     )
+    graph = _module(cross_domain, "knowledge_graph")
+    assert graph["status"] == "available"
+    assert graph["node_count"] >= 2
+
+
+def test_knowledge_graph_only_marks_explicit_sensor_links_as_observed():
+    source = _source(pd.DataFrame({
+        "Sensor": ["CPU Temperature"],
+        "Value": [82],
+        "Unit": ["C"],
+        "Device": ["CPU-0"],
+    }))
+    graph = _module(
+        analyze_cross_domain_hardware([source]),
+        "knowledge_graph",
+    )
+
+    assert any(
+        edge["relation"] == "monitored_by"
+        and edge["status"] == "observed"
+        for edge in graph["edges"]
+    )
 
 
 def test_single_snapshot_never_confirms_a_cpu_bottleneck():
@@ -175,6 +197,44 @@ def test_thermal_root_cause_stays_a_hypothesis_with_traceable_samples():
     assert "not root-cause proof" in root_cause["causality_policy"]
 
 
+def test_cross_domain_reasoning_links_findings_to_same_device_evidence():
+    source = _source(pd.DataFrame({
+        "Host": ["LAB-01"],
+        "Device ID": ["HW-001"],
+        "Health Status": ["Warning"],
+        "CPU Temperature C": [92],
+        "GPU Temperature C": [68],
+        "Fan Speed RPM": [900],
+    }))
+    result = analyze_cross_domain_hardware([source])
+    reasoning = _module(result, "reasoning")
+    finding = next(
+        item
+        for item in reasoning["findings"]
+        if item["finding_id"] == "device_health_status"
+    )
+    evidence_by_id = {
+        item["evidence_id"]: item
+        for item in result["evidence"]
+    }
+
+    related = [
+        evidence_by_id[evidence_id]
+        for evidence_id in finding["related_evidence_ids"]
+    ]
+    assert finding["evidence_ids"]
+    assert finding["related_evidence_basis"].startswith(
+        "same explicit device identifier"
+    )
+    assert {item["domains"][0] for item in related} >= {"cpu", "gpu"}
+    recommendation = next(
+        item
+        for item in reasoning["recommendations"]
+        if "device health status" in item["title"]
+    )
+    assert recommendation["confidence"]["score"] is None
+
+
 def test_compatibility_engine_requires_explicit_paired_specs_and_units():
     source = _source(pd.DataFrame({
         "CPU Socket": ["LGA 1700"],
@@ -203,6 +263,23 @@ def test_compatibility_engine_requires_explicit_paired_specs_and_units():
     assert checks["gpu_psu_connector"]["status"] == "incompatible"
     assert checks["motherboard_case_form_factor"]["status"] == "compatible"
     assert all(check["evidence_ids"] for check in checks.values())
+    reasoning = _module(result, "reasoning")
+    psu_recommendation = next(
+        item
+        for item in reasoning["recommendations"]
+        if "psu declared system power" in item["title"]
+    )
+    assert psu_recommendation["confidence"]["score"] is None
+    assert psu_recommendation["evidence_ids"]
+    assert reasoning["engine_policy"]["correlation_is_causation"] is False
+    graph = _module(result, "knowledge_graph")
+    assessed_edge = next(
+        edge
+        for edge in graph["edges"]
+        if edge["relation"] == "compatible_with"
+        and edge["status"] == "assessed"
+    )
+    assert assessed_edge["evidence"][0]["evidence_ids"]
 
 
 def test_cross_file_join_matches_explicit_labels_without_claiming_identity():

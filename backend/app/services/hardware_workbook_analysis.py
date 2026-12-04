@@ -39,6 +39,8 @@ from app.services.cross_domain_hardware_intelligence import (
     has_cross_domain_hardware_signals,
 )
 from app.services.hardware_reasoning_service import build_hardware_reasoning
+from app.services.analysis_router import route_analysis
+from app.services.file_profiling import profile_file
 from app.services.advanced_hardware_intelligence import (
     analyze_advanced_hardware_intelligence,
 )
@@ -3117,9 +3119,20 @@ def _analyze_hardware_standards_test_suite(
 def analyze_hardware_workbook(
     filename: str,
     content: bytes,
+    *,
+    file_profile: dict[str, Any] | None = None,
+    analysis_routing: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     if not filename.casefold().endswith(".xlsx"):
         return None
+    file_profile = file_profile or profile_file(filename, content)
+    if analysis_routing is None:
+        analysis_routing = route_analysis(file_profile)
+        selected_analyzer_ids = None
+    else:
+        selected_analyzer_ids = set(
+            analysis_routing["selected_analyzer_ids"]
+        )
     sheets = _parse_workbook(content)
     for sheet in sheets:
         if sheet.dataframe is None:
@@ -3136,6 +3149,8 @@ def analyze_hardware_workbook(
         sheets,
     )
     if test_suite_result is not None:
+        test_suite_result["file_profile"] = file_profile
+        test_suite_result["analysis_routing"] = analysis_routing
         test_suite_result["hardware_reasoning"] = build_hardware_reasoning(
             test_suite_result
         )
@@ -4135,6 +4150,9 @@ def analyze_hardware_workbook(
             continue
         sheet.dataframe.attrs["source_filename"] = filename
         sheet.dataframe.attrs["source_sheet"] = sheet.name
+        sheet.dataframe.attrs["source_sha256"] = hashlib.sha256(
+            content
+        ).hexdigest()
         sheet.dataframe.attrs["source_rows_are_excel_indices"] = True
         hardware_profile = profile_hardware_dataframe(sheet.dataframe)
         specialized_analysis = None
@@ -4142,6 +4160,7 @@ def analyze_hardware_workbook(
             specialized_analysis = analyze_specialized_hardware(
                 sheet.dataframe,
                 hardware_profile=hardware_profile,
+                selected_analyzer_ids=selected_analyzer_ids,
             )
             specialized_sheet_analyses.append({
                 "sheet_name": sheet.name,
@@ -4318,6 +4337,8 @@ def analyze_hardware_workbook(
         },
         "ai_status": "not_requested",
         "dataset_classification": classification,
+        "file_profile": file_profile,
+        "analysis_routing": analysis_routing,
         "hardware_standards": standards_result,
         "hardware_profile": profile,
         "evidence": evidence,

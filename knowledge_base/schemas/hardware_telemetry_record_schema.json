@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aistudymate.local/schemas/hardware-telemetry-record-1.0.json",
+  "title": "Hardware telemetry record",
+  "type": "object",
+  "required": [
+    "device_id",
+    "metric",
+    "value",
+    "unit",
+    "observed_at",
+    "ingested_at",
+    "source",
+    "quality_status"
+  ],
+  "properties": {
+    "device_id": {"type": "string", "minLength": 1},
+    "metric": {"type": "string", "minLength": 1},
+    "value": {"type": ["number", "null"]},
+    "unit": {"type": "string", "minLength": 1},
+    "normalized_value": {"type": ["number", "null"]},
+    "normalized_unit": {"type": ["string", "null"]},
+    "observed_at": {"type": "string", "format": "date-time"},
+    "ingested_at": {"type": "string", "format": "date-time"},
+    "source": {"type": "string", "minLength": 1},
+    "quality_status": {
+      "enum": [
+        "valid",
+        "unknown",
+        "invalid",
+        "not_measured",
+        "not_applicable"
+      ]
+    },
+    "metadata": {"type": "object"}
+  },
+  "additionalProperties": false
+}

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://aistudymate.local/schemas/cross-domain-hardware-intelligence-1.0.json",
+  "$id": "https://aistudymate.local/schemas/cross-domain-hardware-intelligence-1.1.json",
   "title": "Cross-domain hardware intelligence output",
   "type": "object",
   "required": [
@@ -62,7 +62,9 @@
         "correlation",
         "dependency",
         "cross_file",
-        "temporal"
+        "temporal",
+        "knowledge_graph",
+        "reasoning"
       ],
       "properties": {
         "bottleneck": {"type": "object", "required": ["status"]},
@@ -71,7 +73,9 @@
         "correlation": {"type": "object", "required": ["status"]},
         "dependency": {"type": "object", "required": ["status"]},
         "cross_file": {"type": "object", "required": ["status"]},
-        "temporal": {"type": "object", "required": ["status"]}
+        "temporal": {"type": "object", "required": ["status"]},
+        "knowledge_graph": {"type": "object", "required": ["status"]},
+        "reasoning": {"type": "object", "required": ["status"]}
       },
       "additionalProperties": true
     },

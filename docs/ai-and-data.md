@@ -89,10 +89,90 @@ emits the shared analyzer result schema plus analyzer version and evidence.
 Limits are screening rules unless a source, model-specific specification, and
 conditions have been verified.
 
+### File profiling, capability registry, and routing
+
+Hardware file uploads are profiled before the specialized analyzer runs.
+`file_profile` reports format/size, table and sheet structure, original
+headers, inferred value types, dataset classifications, temporal fields,
+units, quality counts, and unresolved fields. File names are metadata only;
+they are not sufficient evidence for domain classification. The result is
+validated against `schemas/file_profiling_result_schema.json` (Draft 2020-12).
+
+`analysis_routing` records each registered specialized analyzer decision:
+`selected`, `insufficient_data`, `not_applicable`, or `blocked`, including
+matched/missing fields, version, and reason. Routing is deterministic Python
+logic; AI is not used to select an analyzer. The current registry covers the
+CPU, GPU, memory, storage, firmware, connectivity, power, thermal, diagnostic,
+and performance analyzers.
+
+The `custom_prompt` field can request those supported domains (for example,
+"analyze GPU temperature"); the request selects matching analyzer IDs only
+when their contracts and profiled data permit execution. Missing requested
+data stays `insufficient_data`; it does not trigger a fallback guess. The
+prompt is also passed to the optional AI explanation with the profile and
+routing decisions in its evidence context. This does not turn an unsupported
+request into a deterministic analysis capability.
+
 Cross-domain reasoning includes compatibility, bottleneck, root-cause,
 correlation, dependency, multi-file, and temporal analyses. It reports
 insufficient evidence where required, and does not infer a physical link or
 device identity from co-occurrence alone.
+
+### Hardware knowledge graph and reasoning
+
+The cross-domain result includes `modules.knowledge_graph`. Nodes are typed
+hardware entities; edges from explicit source relationships are marked
+`observed`. Taxonomy-derived relationships remain
+`catalog_candidate_not_observed`, and must not be read as installed topology,
+support, compatibility, or certification.
+
+`modules.reasoning` combines evidence-linked compatibility checks, conflicting
+source values, and analyzer hypotheses. Findings are ranked for review, not
+for diagnosis. Structured recommendations carry source evidence IDs and use
+`confidence.score: null` until a calibrated method exists. Actions ask for
+verification; they do not declare a component failed.
+When paired specifications are available, the graph records an
+`compatible_with` assessed edge with the deterministic check status and
+evidence. It does not create an observed `connected_to` edge from that check.
+
+### Hardware telemetry and temporal contract
+
+`hardware_telemetry` is a separate dataset type. It is not a production dataset
+for `/api/hardware/trends`, and it is not a Monitoring Dataset. Create it using
+`/api/hardware/telemetry/datasets`; ingestion preserves `observed_at` and
+server-assigned `ingested_at`, source timezone, raw/normalized units,
+conversion-rule metadata, and one of `valid`, `unknown`, `invalid`,
+`not_measured`, or `not_applicable`.
+
+Timezone offsets are mandatory on each observation timestamp. Dataset timezone
+is retained as context while timestamps are ordered in UTC. The temporal
+analyzer reports duplicates, conflicting duplicate groups, out-of-order
+records, arrivals beyond the configured lateness allowance, unit inconsistencies,
+and missing sampling slots when an interval was declared. Conflicting readings
+are excluded from time-series aggregates; exact duplicates are counted and
+collapsed. Missing data is never converted to zero. Trend direction is
+descriptive and no forecast or threshold alert is produced without a governed
+baseline/rule.
+
+### AI responsibilities and evaluation
+
+The responsibilities remain separate:
+
+- **AI explanation:** optional natural-language interpretation of Python
+  results and evidence.
+- **Reasoning:** deterministic Python aggregation, conflict checks, and
+  evidence validation.
+- **Recommendations:** structured evidence-bound review actions; thresholds
+  and fault causes are not invented.
+- **Reports:** the report service renders provided analysis; rendering is not
+  an additional analysis or validation step.
+
+The QA benchmark reports per-case mapping, unit, evidence, and schema results.
+For labeled binary tasks it also reports the confusion matrix, precision,
+recall, F1, false-positive rate, and false-negative rate. The included SAS
+positive/negative cases are regression examples only; this deliberately small
+suite is not a certification dataset. Expand reviewed ground truth per
+analyzer and device family before publishing accuracy claims.
 
 ## Eight standards/data areas
 

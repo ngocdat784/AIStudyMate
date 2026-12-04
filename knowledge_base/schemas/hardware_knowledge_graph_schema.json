@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aistudymate.local/schemas/hardware-knowledge-graph-1.0.json",
+  "title": "Evidence-aware hardware knowledge graph",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "output_schema_id",
+    "graph_version",
+    "status",
+    "node_count",
+    "edge_count",
+    "observed_edge_count",
+    "assessed_edge_count",
+    "candidate_edge_count",
+    "relation_counts",
+    "nodes",
+    "edges",
+    "policy"
+  ],
+  "properties": {
+    "schema_version": {"const": "1.0.0"},
+    "output_schema_id": {"type": "string", "format": "uri"},
+    "graph_version": {"type": "string"},
+    "status": {"enum": ["available", "insufficient_data"]},
+    "node_count": {"type": "integer", "minimum": 0},
+    "edge_count": {"type": "integer", "minimum": 0},
+    "observed_edge_count": {"type": "integer", "minimum": 0},
+    "assessed_edge_count": {"type": "integer", "minimum": 0},
+    "candidate_edge_count": {"type": "integer", "minimum": 0},
+    "relation_counts": {"type": "object"},
+    "nodes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "entity_type", "label", "status", "source_ids"],
+        "properties": {
+          "id": {"type": "string"},
+          "entity_type": {"type": "string"},
+          "label": {"type": "string"},
+          "status": {"type": "string"},
+          "source_ids": {"type": "array", "items": {"type": "string"}}
+        },
+        "additionalProperties": true
+      }
+    },
+    "edges": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["from", "relation", "to", "status", "source_ids", "evidence"],
+        "properties": {
+          "from": {"type": "string"},
+          "relation": {"type": "string"},
+          "to": {"type": "string"},
+          "status": {
+            "enum": [
+              "observed",
+              "assessed",
+              "catalog_candidate_not_observed"
+            ]
+          },
+          "source_ids": {"type": "array", "items": {"type": "string"}},
+          "evidence": {"type": "array", "items": {"type": "object"}}
+        },
+        "additionalProperties": true
+      }
+    },
+    "policy": {"type": "string"}
+  },
+  "additionalProperties": true
+}

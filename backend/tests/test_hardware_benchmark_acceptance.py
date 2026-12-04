@@ -162,3 +162,24 @@ def test_qa_evaluator_keeps_execution_failures_in_metric_denominators():
     assert report["metrics"]["attribute_mapping_accuracy"]["denominator"] == 6
     assert report["metrics"]["attribute_mapping_accuracy"]["numerator"] == 0
     assert report["cases"][0]["error_type"] == "ParserError"
+
+
+def test_sas_benchmark_reports_confusion_metrics_without_certification():
+    suite = json.loads(BENCHMARK_PATH.read_text(encoding="utf-8"))
+    report = build_hardware_qa_report(suite, [])
+
+    evaluation = report["classification_evaluation"]
+    assert evaluation["overall"]["confusion_matrix"] == {
+        "true_positive": 1,
+        "false_positive": 0,
+        "true_negative": 1,
+        "false_negative": 0,
+    }
+    assert evaluation["overall"]["precision"] == 1
+    assert evaluation["overall"]["recall"] == 1
+    assert evaluation["overall"]["f1_score"] == 1
+    assert evaluation["overall"]["false_positive_rate"] == 0
+    assert evaluation["overall"]["false_negative_rate"] == 0
+    assert evaluation["overall"]["certification_status"] == (
+        "baseline_not_certified"
+    )

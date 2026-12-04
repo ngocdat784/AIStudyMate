@@ -79,6 +79,16 @@ from app.services.hardware_comparison_service import (
 from app.services.hardware_workbook_analysis import analyze_hardware_workbook
 from app.services.hardware_reasoning_service import build_hardware_reasoning
 from app.services.hardware_knowledge_base import load_knowledge_json
+from app.services.analysis_router import route_analysis
+from app.services.analysis_execution import (
+    build_analysis_graph,
+    create_analysis_plan,
+)
+from app.services.analysis_execution.execution_result import (
+    create_analysis_execution_result,
+)
+from app.services.multi_dataset_profiler import profile_multiple_datasets
+from app.services.file_profiling import profile_file
 from app.services.universal_file_intelligence import (
     SUPPORTED_EXTENSIONS,
     detect_delimited_header,
@@ -133,8 +143,8 @@ class HardwareReportExportRequest(BaseModel):
     payload: dict[str, Any]
 
 logger = logging.getLogger(__name__)
-HARDWARE_ANALYSIS_ORCHESTRATOR_VERSION = "1.1.0"
-HARDWARE_ANALYSIS_CONTRACT_VERSION = "1.1.0"
+HARDWARE_ANALYSIS_ORCHESTRATOR_VERSION = "1.2.0"
+HARDWARE_ANALYSIS_CONTRACT_VERSION = "1.2.0"
 HARDWARE_ANALYSIS_CONTEXT_SCHEMA = load_knowledge_json(
     "schemas/hardware_analysis_context_schema.json"
 )
@@ -881,12 +891,27 @@ async def analyze_hardware(
         )
         content = await _read_upload_content(file)
         source_sha256 = hashlib.sha256(content).hexdigest()
+        file_profile = await run_in_threadpool(
+            profile_file,
+            file.filename or "",
+            content,
+        )
+        analysis_routing = await run_in_threadpool(
+            route_analysis,
+            file_profile,
+            custom_prompt=custom_prompt,
+        )
+        selected_analyzer_ids = set(
+            analysis_routing["selected_analyzer_ids"]
+        )
         workbook_response = None
         if extension == ".xlsx":
             workbook_response = await run_in_threadpool(
                 analyze_hardware_workbook,
                 file.filename or "",
                 content,
+                file_profile=file_profile,
+                analysis_routing=analysis_routing,
             )
         if workbook_response is not None:
             response = workbook_response
@@ -905,10 +930,15 @@ async def analyze_hardware(
                     content,
                     allow_documents=True,
                 )
+            dataframe.attrs["source_sha256"] = source_sha256
+            dataframe.attrs["source_filename"] = file.filename or ""
             response = await run_in_threadpool(
                 analyze_hardware_dataframe,
                 dataframe,
+                selected_analyzer_ids=selected_analyzer_ids,
             )
+        response["file_profile"] = file_profile
+        response["analysis_routing"] = analysis_routing
         if custom_prompt.strip() or "hardware_reasoning" not in response:
             response["hardware_reasoning"] = await run_in_threadpool(
                 build_hardware_reasoning,
@@ -931,6 +961,17 @@ async def analyze_hardware(
                     DEFAULT_HARDWARE_INVENTORY_PROMPT,
                 )
             )
+        analysis_graph = build_analysis_graph(analysis_routing)
+        analysis_plan = create_analysis_plan(file_profile, analysis_routing)
+        analysis_execution = create_analysis_execution_result(
+            analysis_graph,
+            source_fingerprint=source_sha256,
+            analyzer_ids=analysis_routing["selected_analyzer_ids"],
+            result_data=response,
+        )
+        analysis_plan["status"] = analysis_execution["status"]
+        response["analysis_plan"] = analysis_plan
+        response["analysis_execution"] = analysis_execution
         universal_intelligence = None
         try:
             universal_intelligence = await run_in_threadpool(
@@ -965,7 +1006,9 @@ async def analyze_hardware(
             db,
             creator_user_id=user.id,
             source_file_sha256=source_sha256,
-            analysis_type="hardware_analysis",
+            analysis_type=str(
+                response.get("analysis_type") or "hardware_analysis"
+            ),
             title="Phân tích dữ liệu phần cứng",
             source_filename=file.filename,
             result_data=response,
@@ -1211,7 +1254,20 @@ def process_hardware_analysis_job(job_id: str) -> None:
             stage="reading_file",
             progress=10,
         )
-        workbook_response = analyze_hardware_workbook(filename, content)
+        file_profile = profile_file(filename, content)
+        analysis_routing = route_analysis(
+            file_profile,
+            custom_prompt=custom_prompt,
+        )
+        selected_analyzer_ids = set(
+            analysis_routing["selected_analyzer_ids"]
+        )
+        workbook_response = analyze_hardware_workbook(
+            filename,
+            content,
+            file_profile=file_profile,
+            analysis_routing=analysis_routing,
+        )
         if workbook_response is not None:
             update_hardware_analysis_job_stage(
                 job_id,
@@ -1225,6 +1281,8 @@ def process_hardware_analysis_job(job_id: str) -> None:
                 content,
                 allow_documents=True,
             )
+            dataframe.attrs["source_sha256"] = source_sha256
+            dataframe.attrs["source_filename"] = filename
             classification = classify_analysis_dataset(dataframe)
             ensure_analysis_ready(classification, "general")
             update_hardware_analysis_job_stage(
@@ -1232,7 +1290,12 @@ def process_hardware_analysis_job(job_id: str) -> None:
                 stage="calculating_kpis",
                 progress=35,
             )
-            response = analyze_hardware_dataframe(dataframe)
+            response = analyze_hardware_dataframe(
+                dataframe,
+                selected_analyzer_ids=selected_analyzer_ids,
+            )
+        response["file_profile"] = file_profile
+        response["analysis_routing"] = analysis_routing
         if custom_prompt.strip() or "hardware_reasoning" not in response:
             response["hardware_reasoning"] = build_hardware_reasoning(
                 response,
@@ -1253,6 +1316,17 @@ def process_hardware_analysis_job(job_id: str) -> None:
                     prompt,
                 )
             )
+        analysis_graph = build_analysis_graph(analysis_routing)
+        analysis_plan = create_analysis_plan(file_profile, analysis_routing)
+        analysis_execution = create_analysis_execution_result(
+            analysis_graph,
+            source_fingerprint=source_sha256,
+            analyzer_ids=analysis_routing["selected_analyzer_ids"],
+            result_data=response,
+        )
+        analysis_plan["status"] = analysis_execution["status"]
+        response["analysis_plan"] = analysis_plan
+        response["analysis_execution"] = analysis_execution
 
         with SessionLocal() as db:
             job = db.scalar(
@@ -1270,7 +1344,9 @@ def process_hardware_analysis_job(job_id: str) -> None:
                 encoded_result,
                 collected_evidence,
             ) = prepare_analysis_history_payload(
-                analysis_type="hardware_analysis",
+                analysis_type=str(
+                    encoded_result.get("analysis_type") or "hardware_analysis"
+                ),
                 result_data=encoded_result,
                 algorithm_version="hardware-analysis-v1",
                 evidence=encoded_result.get("evidence"),
@@ -1790,6 +1866,7 @@ async def _analyze_hardware_multi_files(
         "test_cases_executed": test_cases_executed,
         "dataset_id": None,
         "file_analyses": file_analyses,
+        "multi_dataset_profile": profile_multiple_datasets(upload_results),
     }
 
 
@@ -1884,6 +1961,10 @@ async def analyze_hardware_multiple(
             )
         else:
             total_rows += len(dataframe.index)
+            dataframe.attrs["source_sha256"] = hashlib.sha256(
+                content
+            ).hexdigest()
+            dataframe.attrs["source_filename"] = filename
             if total_rows > MAX_MULTIPLE_TOTAL_ROWS:
                 raise HTTPException(
                     status_code=413,
@@ -1944,6 +2025,10 @@ async def analyze_hardware_multiple(
             }
         )
 
+    multi_dataset_profile = profile_multiple_datasets(upload_results)
+    multi_dataset_profile["join_policy"]["row_append_merge_performed"] = (
+        merged.report["files_merged"] > 0
+    )
     return {
         "analysis_type": "manufacturing_multi_file",
         **result.report,
@@ -1969,6 +2054,7 @@ async def analyze_hardware_multiple(
             len(merged.dataframe.index) > MAX_MERGED_RESPONSE_ROWS
         ),
         "files": normalized_files,
+        "multi_dataset_profile": multi_dataset_profile,
     }
 
 

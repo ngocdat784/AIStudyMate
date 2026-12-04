@@ -82,6 +82,92 @@ Các endpoint `/api/hardware/*` cần đăng nhập bằng admin/operator.
 | `POST /api/hardware/telemetry/validate-schema` | JSON phải có `schema` và `instance`; xem ví dụ bên dưới. |
 | `POST /api/hardware/export` | JSON: `format` (`pdf`/`xlsx`), `sections` (ít nhất 1 mục), `organization_id`, `plant_id`, `payload`; cần admin setting cho phép direct export. |
 
+`POST /api/hardware/analyze` và `POST /api/hardware/jobs` trả thêm
+`file_profile` và `analysis_routing`. Profiling diễn ra trước analyzer:
+kiểm tra cấu trúc, header, kiểu giá trị, lĩnh vực, entity, timestamp, đơn vị
+và chất lượng. Trong `analysis_routing.decisions`, trạng thái `selected`
+nghĩa là capability đủ điều kiện; `insufficient_data` nghĩa là yêu cầu phù
+hợp nhưng thiếu trường/dữ liệu; `not_applicable` nghĩa là không phù hợp; và
+`blocked` nghĩa là dependency hoặc trạng thái bật/tắt không cho phép chạy.
+
+Ví dụ gửi prompt yêu cầu một phân tích cụ thể:
+
+```text
+custom_prompt = "Chỉ phân tích nhiệt độ GPU và nêu rõ các trường dữ liệu còn thiếu"
+```
+
+Router ánh xạ yêu cầu CPU/GPU/RAM/storage/firmware/connectivity/power/thermal/
+diagnostic/benchmark sang registry có version. Prompt không thể bỏ qua
+prerequisite; ví dụ yêu cầu GPU nhưng file chỉ có CPU sẽ ghi GPU là
+`insufficient_data`, không tự dựng kết quả. Kết quả AI (nếu được cấu hình)
+chỉ diễn giải các đầu ra xác định và quyết định routing đã ghi nhận.
+
+### Hardware Telemetry Dataset riêng
+
+Các endpoint dưới đây cần bearer token admin/operator. Đây là luồng
+`hardware_telemetry`, độc lập với Monitoring Dataset và dataset sản xuất dùng
+bởi `/api/hardware/trends`. Trước khi chạy, cập nhật schema:
+`cd D:\AIpicture\backend; .\venv\Scripts\python.exe -m alembic upgrade head`.
+
+1. `POST /api/hardware/telemetry/datasets`: tạo dataset; timezone phải là
+   IANA, sampling interval và allowed lateness tính bằng giây.
+2. `POST /api/hardware/telemetry/datasets/{dataset_id}/records`: nhập tối đa
+   5.000 records/lần; `observed_at` bắt buộc có offset timezone. `ingested_at`
+   được backend đóng dấu, không nhập từ client.
+3. `POST /api/hardware/telemetry/datasets/{dataset_id}/analyze`: tính chuỗi
+   theo thiết bị/metric, thống kê duplicate, dữ liệu đến sai thứ tự/quá muộn,
+   đơn vị không nhất quán và sampling slot bị thiếu.
+4. `GET /api/hardware/telemetry/datasets` và
+   `GET /api/hardware/telemetry/datasets/{dataset_id}`: liệt kê/đọc metadata
+   dataset thuộc tài khoản hiện tại; admin có thể xem mọi dataset.
+
+Tạo dataset:
+
+```json
+{
+  "name": "Workstation telemetry test",
+  "timezone": "Asia/Ho_Chi_Minh",
+  "sampling_interval_seconds": 60,
+  "allowed_lateness_seconds": 30,
+  "source": "sensor-agent"
+}
+```
+
+Ingest mẫu; gửi `null` cùng trạng thái `not_measured` khi phép đo chưa có,
+không gửi số 0 thay thế:
+
+```json
+{
+  "records": [
+    {
+      "device_id": "HW-001",
+      "metric": "cpu_temperature",
+      "value": 86,
+      "unit": "F",
+      "observed_at": "2026-12-04T10:00:00+07:00",
+      "source": "sensor-agent",
+      "quality_status": "valid",
+      "metadata": {"sensor_id": "CPU-PKG"}
+    },
+    {
+      "device_id": "HW-001",
+      "metric": "cpu_temperature",
+      "value": null,
+      "unit": "C",
+      "observed_at": "2026-12-04T10:01:00+07:00",
+      "source": "sensor-agent",
+      "quality_status": "not_measured"
+    }
+  ]
+}
+```
+
+Kết quả giữ `value`/`unit` gốc cùng giá trị/đơn vị chuẩn hóa và rule chuyển
+đổi. Analyzer chỉ gộp đơn vị tương thích; duplicate xung đột bị loại khỏi
+thống kê và được báo riêng. Trend chỉ mang tính mô tả, không tự sinh ngưỡng,
+chẩn đoán nguyên nhân hoặc forecast. Dùng endpoint `/api/hardware/trends`
+cho dataset sản lượng có `Date` và `Production` như trước.
+
 Ví dụ `POST /api/hardware/telemetry/validate-schema`:
 
 ```json

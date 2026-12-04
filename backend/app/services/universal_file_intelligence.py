@@ -99,7 +99,12 @@ def _table_profile(
     header_row: int | None,
 ) -> dict[str, Any]:
     columns: list[dict[str, Any]] = []
-    for column in dataframe.columns:
+    source_columns = [
+        column
+        for column in dataframe.columns
+        if not str(column).startswith("_source_")
+    ]
+    for column in source_columns:
         column_name = str(column)
         normalized_column = re.sub(
             r"[\W]+",
@@ -138,14 +143,24 @@ def _table_profile(
         for value in values:
             text = str(value).strip()
             if re.fullmatch(r"[+-]?\d+(?:\.\d+)?", text):
-                types.add("number")
+                types.add("integer" if re.fullmatch(r"[+-]?\d+", text) else "number")
             elif re.search(r"\d{4}-\d{2}-\d{2}", text):
                 types.add("datetime")
             elif re.fullmatch(r"(?:true|false|yes|no|on|off)", text, re.I):
                 types.add("boolean")
             else:
                 types.add("string")
-        if len(types) == 1:
+        if re.search(r"\b(version|bios|smbios|firmware)\b", column_name, re.I) and (
+            values
+            and all(
+                re.fullmatch(r"[vV]?\d+(?:\.\d+)+(?:[-+][\w.-]+)?", str(value).strip())
+                for value in values
+            )
+        ):
+            inferred_type = "version"
+        elif types == {"integer", "number"}:
+            inferred_type = "number"
+        elif len(types) == 1:
             inferred_type = next(iter(types))
         elif types:
             inferred_type = "mixed"
@@ -156,15 +171,30 @@ def _table_profile(
             "inferred_type": inferred_type,
             "units": units,
             "nonempty_values": len(values),
+            "missing_values": int(
+                dataframe[column].isna().sum()
+                + dataframe[column].astype(str).str.strip().eq("").sum()
+            ),
         })
+    quality_frame = dataframe[source_columns]
     return {
         "source": source,
+        "source_sheet": dataframe.attrs.get("source_sheet"),
         "table_index": table_index,
         "header_row": header_row,
         "row_count": len(dataframe.index),
-        "column_count": len(dataframe.columns),
-        "headers": [str(column) for column in dataframe.columns],
+        "column_count": len(source_columns),
+        "headers": [str(column) for column in source_columns],
         "columns": columns,
+        "duplicate_rows": int(
+            quality_frame.apply(
+                lambda row: repr(tuple(
+                    (type(value).__name__, repr(value))
+                    for value in row
+                )),
+                axis=1,
+            ).duplicated().sum()
+        ),
         "raw_values_preserved": True,
     }
 
@@ -282,10 +312,12 @@ def _parse_delimited(content: bytes) -> list[pd.DataFrame]:
             raw.columns = headers
             frame = raw.dropna(how="all").reset_index(drop=True)
             frame.attrs["document_metadata_lines"] = metadata_lines
+            frame.attrs["header_row"] = None
             return [frame]
         raw.columns = _unique_headers(raw.iloc[header_row].tolist())
         frame = raw.iloc[header_row + 1:].dropna(how="all").reset_index(drop=True)
         frame.attrs["document_metadata_lines"] = metadata_lines
+        frame.attrs["header_row"] = header_row
         return [frame]
 
     usable_text = "\n".join(lines[header_index:])
@@ -305,6 +337,7 @@ def _parse_delimited(content: bytes) -> list[pd.DataFrame]:
     raw.columns = _unique_headers([str(column).strip() for column in raw.columns])
     frame = raw.dropna(how="all").reset_index(drop=True)
     frame.attrs["document_metadata_lines"] = metadata_lines
+    frame.attrs["header_row"] = header_index
     return [frame]
 
 
@@ -830,6 +863,8 @@ def _parse_xlsx(content: bytes) -> list[pd.DataFrame]:
             if not frame.empty:
                 frame["_source_sheet"] = worksheet.title
                 frame["_source_row_start"] = header_row + 2
+                frame.attrs["header_row"] = header_row
+                frame.attrs["source_sheet"] = worksheet.title
                 frames.append(frame)
     return frames
 
@@ -907,7 +942,7 @@ def parse_universal_file(
                 frame,
                 source=filename,
                 table_index=table_index,
-                header_row=0,
+                header_row=frame.attrs.get("header_row", 0),
             )
         )
     merged = (
@@ -981,7 +1016,11 @@ def parse_universal_file(
         "supported": True,
         "table_count": len(profiles),
         "row_count": len(merged.index),
-        "column_count": len(merged.columns),
+        "column_count": len({
+            header
+            for profile in profiles
+            for header in profile["headers"]
+        }),
         "detected_domains": domains,
         "document_structure": {
             "type": "tabular" if profiles else "unstructured",

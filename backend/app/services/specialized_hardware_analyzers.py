@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import logging
 import math
 import re
 from dataclasses import dataclass
@@ -8,6 +10,12 @@ from typing import Any
 
 import pandas as pd
 
+from app.services.analysis_execution.execution_context import ExecutionContext
+from app.services.analysis_execution.execution_graph import (
+    ExecutionGraph,
+    ExecutionNode,
+)
+from app.services.analysis_execution.execution_scheduler import ExecutionScheduler
 from app.services.hardware_knowledge_base import (
     load_knowledge_json,
     normalize_unit_label,
@@ -25,6 +33,7 @@ from app.services.telemetry_interoperability import (
 _OUTPUT_SCHEMA = load_knowledge_json(
     "schemas/specialized_hardware_analyzer_output_schema.json"
 )
+_LOGGER = logging.getLogger(__name__)
 _UNIT_NORMALIZATION = load_knowledge_json(
     "dictionaries/unit_dictionary.json"
 )["normalization"]
@@ -488,6 +497,21 @@ def get_specialized_analyzer_schemas() -> dict[str, Any]:
             for definition in _DEFINITIONS
         },
     }
+
+
+def get_specialized_analyzer_contract_sources() -> list[dict[str, Any]]:
+    return [
+        {
+            "analyzer_id": definition.analyzer_id,
+            "version": definition.version,
+            "fields": [
+                target.removeprefix("attributes.")
+                for target in definition.attributes
+            ],
+            "output_schema": _OUTPUT_SCHEMA,
+        }
+        for definition in _DEFINITIONS
+    ]
 
 
 def _profile_targets(profile: dict[str, Any]) -> dict[str, str]:
@@ -1555,13 +1579,84 @@ def analyze_specialized_hardware(
     dataframe: pd.DataFrame,
     *,
     hardware_profile: dict[str, Any] | None = None,
+    selected_analyzer_ids: set[str] | None = None,
 ) -> dict[str, Any]:
     profile = hardware_profile or profile_hardware_dataframe(dataframe)
-    analyzers = [
-        _analyze_one(dataframe, definition, profile)
+    selected_definitions = [
+        definition
         for definition in _DEFINITIONS
+        if selected_analyzer_ids is None
+        or definition.analyzer_id in selected_analyzer_ids
     ]
-    return {
+    if selected_analyzer_ids is not None:
+        known_ids = {item.analyzer_id for item in _DEFINITIONS}
+        unknown_ids = selected_analyzer_ids - known_ids
+        if unknown_ids:
+            raise ValueError(
+                "Unknown specialized hardware analyzer IDs: "
+                f"{sorted(unknown_ids)}"
+            )
+    execution: dict[str, Any] | None = None
+    if selected_analyzer_ids is None:
+        analyzers = [
+            _analyze_one(dataframe, definition, profile)
+            for definition in selected_definitions
+        ]
+    else:
+        source_fingerprint = dataframe.attrs.get("source_sha256")
+        if not source_fingerprint:
+            serialized = dataframe.to_json(
+                orient="split",
+                date_format="iso",
+                default_handler=str,
+            )
+            source_fingerprint = hashlib.sha256(
+                serialized.encode("utf-8")
+            ).hexdigest()
+        source_fingerprint = str(source_fingerprint)
+        analyzer_ids = [
+            definition.analyzer_id
+            for definition in selected_definitions
+        ]
+        graph = ExecutionGraph(tuple(
+            ExecutionNode(
+                node_id=definition.analyzer_id,
+                stage="analyzer",
+                analyzer_id=definition.analyzer_id,
+            )
+            for definition in selected_definitions
+        ))
+        context = ExecutionContext.create(
+            source_fingerprint=source_fingerprint,
+            plan_version=(
+                "specialized-hardware-1.3.0|"
+                + "|".join(
+                    f"{item.analyzer_id}:{item.version}:{item.rule_version}"
+                    for item in selected_definitions
+                )
+            ),
+            analyzer_ids=analyzer_ids,
+        )
+        runners = {
+            definition.analyzer_id: (
+                lambda context, analyzer=definition: _run_scheduled_analyzer(
+                    context,
+                    dataframe,
+                    analyzer,
+                    profile,
+                )
+            )
+            for definition in selected_definitions
+        }
+        scheduled = ExecutionScheduler().execute(graph, runners, context)
+        analyzers = [
+            scheduled["results"][definition.analyzer_id]
+            for definition in selected_definitions
+            if definition.analyzer_id in scheduled["results"]
+        ]
+        execution = scheduled["execution"]
+
+    result = {
         "schema_version": "1.0.0",
         "orchestrator_id": "specialized_hardware_analysis",
         "orchestrator_version": "1.3.0",
@@ -1569,9 +1664,12 @@ def analyze_specialized_hardware(
         "status": (
             "completed"
             if any(item["status"] == "completed" for item in analyzers)
+            else "failed"
+            if execution and execution["status"] == "failed"
             else "insufficient_data"
         ),
         "analyzer_count": len(analyzers),
+        "selected_analyzer_count": len(selected_definitions),
         "completed_count": sum(
             analyzer["status"] == "completed"
             for analyzer in analyzers
@@ -1590,3 +1688,24 @@ def analyze_specialized_hardware(
         },
         "analyzers": analyzers,
     }
+    if execution is not None:
+        result["execution"] = execution
+        result["failed_count"] = sum(
+            item["status"] == "failed"
+            for item in execution["nodes"]
+        )
+    return result
+
+
+def _run_scheduled_analyzer(
+    context: ExecutionContext,
+    dataframe: pd.DataFrame,
+    definition: AnalyzerDefinition,
+    profile: dict[str, Any],
+) -> dict[str, Any]:
+    _LOGGER.debug(
+        "Running specialized analyzer %s in execution %s",
+        definition.analyzer_id,
+        context.execution_id,
+    )
+    return _analyze_one(dataframe, definition, profile)

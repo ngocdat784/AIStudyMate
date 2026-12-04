@@ -140,7 +140,7 @@ class HardwareAnalysisJobTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200, response.text)
         pack = response.json()
-        self.assertEqual(pack["knowledge_base_version"], "1.18.0")
+        self.assertEqual(pack["knowledge_base_version"], "1.21.0")
         self.assertTrue(pack["sources"])
         self.assertTrue(pack["license_review"]["sources"])
         self.assertIn(
@@ -504,6 +504,42 @@ class HardwareAnalysisJobTests(unittest.TestCase):
         self.assertEqual(
             generate_ai.call_args.args[1],
             DEFAULT_HARDWARE_INVENTORY_PROMPT,
+        )
+
+    def test_sync_endpoint_profiles_and_routes_custom_prompt(self):
+        with patch(
+            "app.routes.hardware.generate_hardware_ai_response",
+            return_value={
+                "ai_status": "available",
+                "custom_prompt_used": "Chỉ phân tích GPU",
+                "custom_prompt_response": "GPU được phân tích.",
+            },
+        ):
+            response = self.client.post(
+                "/api/hardware/analyze",
+                files={
+                    "file": (
+                        "systems.csv",
+                        (
+                            b"CPU Model,GPU Model,GPU Temperature C\n"
+                            b"Example CPU,RTX 4000,68\n"
+                        ),
+                        "text/csv",
+                    )
+                },
+                data={"custom_prompt": "Chỉ phân tích GPU"},
+            )
+
+        self.assertEqual(response.status_code, 200, response.text)
+        payload = response.json()
+        self.assertEqual(payload["file_profile"]["structure"]["row_count"], 1)
+        self.assertEqual(
+            payload["analysis_routing"]["selected_analyzer_ids"],
+            ["gpu"],
+        )
+        self.assertEqual(
+            payload["analysis_routing"]["prompt_intents"],
+            ["gpu"],
         )
 
     def test_plant_scope_is_saved_on_job_and_analysis_history(self):

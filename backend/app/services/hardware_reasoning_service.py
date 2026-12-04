@@ -344,6 +344,9 @@ def build_hardware_reasoning(
     modules = cross_domain.get("modules", {})
     if not isinstance(modules, dict):
         modules = {}
+    cross_domain_reasoning = modules.get("reasoning", {})
+    if not isinstance(cross_domain_reasoning, dict):
+        cross_domain_reasoning = {}
     inferred_findings = []
     for check in modules.get("compatibility", {}).get("checks", []):
         if not isinstance(check, dict):
@@ -361,6 +364,24 @@ def build_hardware_reasoning(
             "status": check.get("status", "not_evaluated"),
             "evidence_ids": references,
             "interpretation": check.get("interpretation"),
+        })
+    for finding in cross_domain_reasoning.get("findings", []):
+        if not isinstance(finding, dict):
+            continue
+        references = sorted({
+            str(item)
+            for item in finding.get("evidence_ids", [])
+            if str(item) in evidence_ids
+        })
+        if not references:
+            continue
+        inferred_findings.append({
+            "kind": finding.get("finding_type", "cross_domain_finding"),
+            "finding_id": finding.get("finding_id"),
+            "status": finding.get("status", "requires_review"),
+            "severity": finding.get("severity"),
+            "evidence_ids": references,
+            "interpretation": finding.get("interpretation"),
         })
 
     hypotheses = _module_hypotheses(modules, evidence_ids)
@@ -531,7 +552,7 @@ def build_hardware_reasoning(
         )
 
     output = {
-        "schema_version": "1.0.0",
+        "schema_version": "1.1.0",
         "status": "evidence_available" if evidence else "insufficient_evidence",
         "stages": stages,
         "knowledge_retrieval": retrieval,
@@ -541,6 +562,21 @@ def build_hardware_reasoning(
             "hypotheses": hypotheses,
             "missing_information": missing_information,
             "conflicting_sources": conflicts,
+        },
+        "recommendations": [
+            item
+            for item in cross_domain_reasoning.get("recommendations", [])
+            if isinstance(item, dict)
+            and item.get("evidence_ids")
+            and set(item["evidence_ids"]).issubset(evidence_ids)
+        ],
+        "reasoning_contract": {
+            "engine": "deterministic_python",
+            "ai_explanation": "interpretation_only",
+            "recommendations": "evidence_bound_review_actions",
+            "causal_claims": False,
+            "thresholds_require_governed_source": True,
+            "report_generation": "separate_report_service",
         },
         "confidence_assessment": {
             "status": (

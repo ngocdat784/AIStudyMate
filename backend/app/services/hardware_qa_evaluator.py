@@ -6,6 +6,7 @@ from typing import Any
 
 import pandas as pd
 
+from app.services.hardware_standards import detect_hardware_standards
 
 _TARGET_TO_METRIC = {
     "file_parsing_accuracy": "file_parsing_accuracy",
@@ -203,6 +204,104 @@ def failed_hardware_qa_case(
     }
 
 
+def _classification_summary(
+    results: list[dict[str, Any]],
+) -> dict[str, Any]:
+    true_positive = sum(
+        item["expected"] and item["predicted"] for item in results
+    )
+    false_positive = sum(
+        not item["expected"] and item["predicted"] for item in results
+    )
+    true_negative = sum(
+        not item["expected"] and not item["predicted"] for item in results
+    )
+    false_negative = sum(
+        item["expected"] and not item["predicted"] for item in results
+    )
+    precision_denominator = true_positive + false_positive
+    recall_denominator = true_positive + false_negative
+    negative_denominator = false_positive + true_negative
+    precision = (
+        true_positive / precision_denominator
+        if precision_denominator
+        else None
+    )
+    recall = (
+        true_positive / recall_denominator
+        if recall_denominator
+        else None
+    )
+    f1_score = (
+        2 * precision * recall / (precision + recall)
+        if precision is not None
+        and recall is not None
+        and precision + recall > 0
+        else 0.0
+        if precision == 0 or recall == 0
+        else None
+    )
+    return {
+        "sample_count": len(results),
+        "confusion_matrix": {
+            "true_positive": true_positive,
+            "false_positive": false_positive,
+            "true_negative": true_negative,
+            "false_negative": false_negative,
+        },
+        "precision": precision,
+        "recall": recall,
+        "f1_score": f1_score,
+        "false_positive_rate": (
+            false_positive / negative_denominator
+            if negative_denominator
+            else None
+        ),
+        "false_negative_rate": (
+            false_negative / recall_denominator
+            if recall_denominator
+            else None
+        ),
+        "certification_status": (
+            "baseline_not_certified" if results else "not_measured"
+        ),
+    }
+
+
+def evaluate_hardware_binary_cases(
+    cases: list[dict[str, Any]],
+) -> dict[str, Any]:
+    evaluated = []
+    for case in cases:
+        target = case["target_id"]
+        result = detect_hardware_standards(text=case["text"])
+        evaluated.append({
+            "case_id": case["case_id"],
+            "task": case["task"],
+            "expected": bool(case["expected_detected"]),
+            "predicted": target in result["detected_ids"],
+            "target_id": target,
+            "detected_ids": result["detected_ids"],
+            "group": case.get("group", "hardware_standards"),
+        })
+
+    tasks: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for item in evaluated:
+        tasks[item["task"]].append(item)
+    return {
+        "cases": evaluated,
+        "by_task": {
+            task: _classification_summary(task_cases)
+            for task, task_cases in sorted(tasks.items())
+        },
+        "overall": _classification_summary(evaluated),
+        "policy": (
+            "Metrics are calculated only from labeled cases in this suite. "
+            "A small regression suite is not a statistical accuracy certification."
+        ),
+    }
+
+
 def _rate_summary(
     samples: list[dict[str, Any]],
     target: dict[str, Any] | None,
@@ -360,6 +459,9 @@ def build_hardware_qa_report(
         for result in case_results
         if not result["passed"]
     ]
+    binary_evaluation = evaluate_hardware_binary_cases(
+        suite.get("binary_evaluation_cases", [])
+    )
     return {
         "suite_id": suite["suite_id"],
         "suite_version": suite["suite_version"],
@@ -370,6 +472,7 @@ def build_hardware_qa_report(
         "passed_case_count": len(case_results) - len(failed_cases),
         "failed_case_ids": failed_cases,
         "metrics": metrics,
+        "classification_evaluation": binary_evaluation,
         "cases": case_results,
         "coverage_matrix": suite.get("coverage_matrix", []),
         "coverage_gaps": suite.get("coverage_gaps", []),

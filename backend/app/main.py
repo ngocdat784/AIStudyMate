@@ -12,6 +12,7 @@ from app.routes.hardware import (
     process_hardware_analysis_job,
     router as hardware_router,
 )
+from app.routes.hardware_telemetry import router as hardware_telemetry_router
 from app.routes.history import router as history_router
 from app.routes.intelligence import router as intelligence_router
 from app.routes.improvements import router as improvements_router
@@ -75,6 +76,7 @@ app.add_middleware(
 
 app.include_router(production_router)
 app.include_router(hardware_router)
+app.include_router(hardware_telemetry_router)
 app.include_router(history_router)
 app.include_router(intelligence_router)
 app.include_router(machine_intelligence_router)

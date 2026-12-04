@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import math
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import datetime
 from typing import Any, Callable
 
@@ -16,10 +16,14 @@ from app.services.hardware_knowledge_base import (
 from app.services.telemetry_interoperability import (
     validate_instance_against_schema,
 )
+from app.services.hardware_knowledge_graph import build_hardware_knowledge_graph
 
 
 _OUTPUT_SCHEMA = load_knowledge_json(
     "schemas/cross_domain_hardware_intelligence_schema.json"
+)
+_REASONING_SCHEMA = load_knowledge_json(
+    "schemas/hardware_cross_domain_reasoning_schema.json"
 )
 _UNIT_NORMALIZATION = load_knowledge_json(
     "dictionaries/unit_dictionary.json"
@@ -527,10 +531,10 @@ def _collect_evidence(
         ) or {}
         for analyzer in suite.get("analyzers", []):
             analyzer_id = str(analyzer.get("analyzer_id", "unknown"))
-            domain = _ANALYZER_DOMAINS.get(analyzer_id, "hardware")
             for item in analyzer.get("evidence", []):
                 source_row = item.get("source_row")
                 context = row_context.get(source_row, {})
+                attribute = item.get("attribute")
                 evidence_item = {
                     "source_id": source_id,
                     "source_sheet": source_sheet,
@@ -538,7 +542,7 @@ def _collect_evidence(
                     "source_row": source_row,
                     "source_column": item.get("source_column"),
                     "source_label_column": item.get("source_label_column"),
-                    "attribute": item.get("attribute"),
+                    "attribute": attribute,
                     "raw_value": item.get("raw_value"),
                     "normalized_value": item.get("normalized_value"),
                     "normalized_unit": item.get("normalized_unit"),
@@ -548,9 +552,10 @@ def _collect_evidence(
                     "unit_compatibility": item.get("unit_compatibility"),
                     "matched_alias": item.get("matched_alias"),
                     "device": context.get("device"),
+                    "device_id": item.get("device_id"),
                     "timestamp_utc": context.get("timestamp_utc"),
                     "analyzer_ids": [analyzer_id],
-                    "domains": [domain],
+                    "domains": [_domain_for_evidence(analyzer_id, attribute)],
                 }
                 _add_evidence(evidence, evidence_index, evidence_item)
         source_context = {**source, "source_id": source_id}
@@ -601,6 +606,21 @@ def _attribute_items(
 ) -> list[dict[str, Any]]:
     wanted = set(attributes)
     return [item for item in evidence if item.get("attribute") in wanted]
+
+
+def _domain_for_evidence(analyzer_id: str, attribute: Any) -> str:
+    value = str(attribute or "").casefold()
+    for domain, prefixes in {
+        "cpu": ("cpu.", "cpu_"),
+        "gpu": ("gpu.", "gpu_", "vram."),
+        "memory": ("memory.", "memory_", "ram."),
+        "storage": ("storage.", "storage_"),
+        "firmware": ("firmware.", "bios.", "smbios."),
+        "connectivity": ("connectivity.", "pcie.", "bus."),
+    }.items():
+        if value.startswith(prefixes):
+            return domain
+    return _ANALYZER_DOMAINS.get(analyzer_id, "hardware")
 
 
 def _temporal_analysis(
@@ -1389,6 +1409,358 @@ def _cross_file_analysis(
     }
 
 
+def _collect_analyzer_findings(
+    sources: list[dict[str, Any]],
+    evidence: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    findings = []
+    for source_index, source in enumerate(sources):
+        source_id = str(source.get("source_id") or f"source_{source_index + 1}")
+        source_sheet = source.get("source_sheet")
+        suite = source.get("specialized_hardware_analysis") or source.get(
+            "analysis"
+        ) or {}
+        for analyzer in suite.get("analyzers", []):
+            analyzer_id = str(analyzer.get("analyzer_id", "unknown"))
+            for finding in analyzer.get("findings", []):
+                nested_evidence = finding.get("evidence", [])
+                if isinstance(nested_evidence, dict):
+                    nested_evidence = [nested_evidence]
+                matching_evidence = []
+                for candidate in evidence:
+                    if (
+                        candidate.get("source_id") != source_id
+                        or candidate.get("source_sheet") != source_sheet
+                    ):
+                        continue
+                    evidence_items = nested_evidence or [finding]
+                    for item in evidence_items:
+                        if not isinstance(item, dict):
+                            continue
+                        comparisons = (
+                            ("source_row", "source_row"),
+                            ("source_column", "source_column"),
+                            ("attribute", "attribute"),
+                            ("raw_value", "raw_value"),
+                        )
+                        supplied = [
+                            (finding_key, evidence_key)
+                            for finding_key, evidence_key in comparisons
+                            if item.get(finding_key) is not None
+                        ]
+                        if supplied and all(
+                            _normalize(str(item[finding_key]))
+                            == _normalize(str(candidate.get(evidence_key)))
+                            for finding_key, evidence_key in supplied
+                        ):
+                            matching_evidence.append(candidate)
+                            break
+                references = _reference_ids(matching_evidence)
+                if not references:
+                    continue
+                primary = [
+                    item
+                    for item in matching_evidence
+                    if item["evidence_id"] in references
+                ]
+                device = str(
+                    finding.get("device_id")
+                    or next(
+                        (
+                            item.get("device_id") or item.get("device")
+                            for item in primary
+                            if item.get("device_id") or item.get("device")
+                        ),
+                        "",
+                    )
+                ).strip()
+                scope = next(
+                    (
+                        item.get("system_scope")
+                        for item in primary
+                        if item.get("system_scope")
+                    ),
+                    None,
+                )
+                related = [
+                    item
+                    for item in evidence
+                    if device
+                    and scope
+                    and item.get("system_scope") == scope
+                    and (item.get("device_id") or item.get("device"))
+                    and _normalize(str(
+                        item.get("device_id") or item.get("device")
+                    )) == _normalize(device)
+                    and not set(item.get("domains", [])).intersection(
+                        domain
+                        for primary_item in primary
+                        for domain in primary_item.get("domains", [])
+                    )
+                ]
+                findings.append({
+                    "finding_id": str(
+                        finding.get("id")
+                        or finding.get("type")
+                        or "analyzer_finding"
+                    ),
+                    "source_module": analyzer_id,
+                    "severity": str(finding.get("severity") or "review").casefold(),
+                    "message": str(
+                        finding.get("message")
+                        or finding.get("type")
+                        or "Analyzer finding requires review."
+                    ),
+                    "status": str(
+                        finding.get("status") or "requires_review"
+                    ),
+                    "device": device or None,
+                    "system_scope": scope,
+                    "evidence_ids": references,
+                    "related_evidence_ids": _reference_ids(related),
+                    "related_evidence_basis": (
+                        "same explicit device identifier/label and system scope; "
+                        "association only, not causal evidence"
+                    ),
+                })
+    return findings
+
+
+def _cross_domain_reasoning(
+    evidence: list[dict[str, Any]],
+    modules: dict[str, Any],
+    analyzer_findings: list[dict[str, Any]],
+) -> dict[str, Any]:
+    evidence_ids = {item["evidence_id"] for item in evidence}
+    findings = []
+    recommendations = []
+    priority = {"high": 0, "medium": 1, "low": 2}
+
+    for check in modules.get("compatibility", {}).get("checks", []):
+        references = sorted(
+            set(check.get("evidence_ids", [])) & evidence_ids
+        )
+        if not references:
+            continue
+        state = check.get("status")
+        if state not in {"incompatible", "needs_review"}:
+            continue
+        severity = "high" if state == "incompatible" else "medium"
+        finding = {
+            "finding_id": check.get("id"),
+            "finding_type": "declared_specification_comparison",
+            "status": state,
+            "severity": severity,
+            "priority_rank": priority[severity],
+            "system_scope": check.get("system_scope"),
+            "evidence_ids": references,
+            "interpretation": check.get("basis"),
+        }
+        findings.append(finding)
+        check_label = str(check.get("id") or "hardware specifications").replace(
+            "_",
+            " ",
+        )
+        recommendations.append({
+            "title": f"Review {check_label}",
+            "severity": severity,
+            "reason": (
+                "The explicitly supplied specifications do not match."
+                if state == "incompatible"
+                else "The specifications need a source-document or platform review."
+            ),
+            "evidence_ids": references,
+            "recommended_actions": [
+                "Verify the paired values against the device and platform documentation.",
+                "Confirm the installed configuration before taking corrective action.",
+            ],
+            "confidence": {
+                "status": "limited_evidence",
+                "score": None,
+            },
+            "causal_claim": False,
+        })
+
+    severity_rank = {
+        "critical": ("high", 0),
+        "error": ("high", 0),
+        "warning": ("high", 0),
+        "high": ("high", 0),
+        "review": ("medium", 1),
+        "medium": ("medium", 1),
+        "info": ("low", 2),
+        "low": ("low", 2),
+    }
+    for analyzer_finding in analyzer_findings:
+        severity, rank = severity_rank.get(
+            analyzer_finding["severity"],
+            ("medium", 1),
+        )
+        references = sorted({
+            *analyzer_finding["evidence_ids"],
+            *analyzer_finding["related_evidence_ids"],
+        } & evidence_ids)
+        if not references:
+            continue
+        finding = {
+            "finding_id": analyzer_finding["finding_id"],
+            "finding_type": "specialized_analyzer_finding",
+            "source_module": analyzer_finding["source_module"],
+            "status": analyzer_finding["status"],
+            "severity": severity,
+            "priority_rank": rank,
+            "system_scope": analyzer_finding["system_scope"],
+            "evidence_ids": references,
+            "primary_evidence_ids": analyzer_finding["evidence_ids"],
+            "related_evidence_ids": analyzer_finding[
+                "related_evidence_ids"
+            ],
+            "related_evidence_basis": analyzer_finding[
+                "related_evidence_basis"
+            ],
+            "interpretation": analyzer_finding["message"],
+        }
+        findings.append(finding)
+        recommendations.append({
+            "title": f"Review {analyzer_finding['finding_id'].replace('_', ' ')}",
+            "severity": severity,
+            "reason": analyzer_finding["message"],
+            "evidence_ids": references,
+            "recommended_actions": [
+                "Verify the reported state against the original source and device.",
+                "Collect relevant measurements or manufacturer guidance before corrective action.",
+            ],
+            "confidence": {
+                "status": "limited_evidence",
+                "score": None,
+            },
+            "causal_claim": False,
+        })
+
+    conflicts: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+    for item in evidence:
+        scope = item.get("system_scope")
+        attribute = item.get("attribute")
+        if scope and attribute and not item.get("timestamp_utc"):
+            conflicts[(str(scope), str(attribute))].append(item)
+    contradictions = []
+    for (scope, attribute), items in conflicts.items():
+        values: dict[str, list[str]] = defaultdict(list)
+        for item in items:
+            value = item.get("normalized_value")
+            if value is None:
+                value = item.get("raw_value")
+            normalized = _normalize(str(value))
+            if normalized:
+                values[normalized].append(item["evidence_id"])
+        if len(values) < 2:
+            continue
+        contradiction = {
+            "system_scope": scope,
+            "attribute": attribute,
+            "values": [
+                {
+                    "normalized_value": value,
+                    "evidence_ids": sorted(set(references)),
+                }
+                for value, references in sorted(values.items())
+            ],
+            "status": "conflicting_source_values",
+            "severity": "medium",
+        }
+        contradictions.append(contradiction)
+        references = sorted({
+            reference
+            for value in contradiction["values"]
+            for reference in value["evidence_ids"]
+        })
+        findings.append({
+            "finding_id": f"source_conflict:{attribute}",
+            "finding_type": "conflicting_source_values",
+            "status": "requires_review",
+            "severity": "medium",
+            "priority_rank": priority["medium"],
+            "system_scope": scope,
+            "evidence_ids": references,
+            "interpretation": (
+                "Static source values disagree; resolve provenance or capture "
+                "a fresh inventory before making a configuration claim."
+            ),
+        })
+        recommendations.append({
+            "title": f"Resolve conflicting source values for {attribute}",
+            "severity": "medium",
+            "reason": "Static sources report more than one value for this attribute.",
+            "evidence_ids": references,
+            "recommended_actions": [
+                "Review each source record and its collection time.",
+                "Confirm the current value on the physical device or authoritative inventory.",
+            ],
+            "confidence": {
+                "status": "limited_evidence",
+                "score": None,
+            },
+            "causal_claim": False,
+        })
+
+    hypotheses = []
+    for module_name in ("bottleneck", "root_cause"):
+        module = modules.get(module_name, {})
+        for item in module.get("hypotheses", []):
+            references = sorted(
+                set(item.get("evidence_ids", [])) & evidence_ids
+            )
+            if not references:
+                continue
+            hypotheses.append({
+                "source_module": module_name,
+                "hypothesis_id": item.get("id"),
+                "assessment": item.get("assessment", "unverified"),
+                "status": "hypothesis_requires_validation",
+                "evidence_ids": references,
+                "causality_claimed": False,
+            })
+
+    findings.sort(key=lambda item: (
+        item["priority_rank"],
+        item["finding_id"] or "",
+    ))
+    recommendations.sort(key=lambda item: (
+        priority[item["severity"]],
+        item["title"],
+    ))
+    result = {
+        "status": (
+            "available"
+            if findings or contradictions or hypotheses
+            else "insufficient_data"
+        ),
+        "findings": findings,
+        "contradictions": contradictions,
+        "hypotheses": hypotheses,
+        "recommendations": recommendations,
+        "evidence_reference_count": len({
+            reference
+            for item in [*findings, *hypotheses]
+            for reference in item["evidence_ids"]
+        }),
+        "engine_policy": {
+            "deterministic_aggregation": True,
+            "correlation_is_causation": False,
+            "thresholds_require_governed_source": True,
+            "ai_may_not_invent_thresholds_or_fault_causes": True,
+            "recommendations_are": "evidence_bound_review_actions",
+        },
+    }
+    validation = validate_instance_against_schema(result, _REASONING_SCHEMA)
+    if not validation["valid"]:
+        raise ValueError(
+            "Cross-domain reasoning output failed schema validation: "
+            f"{validation['errors']}"
+        )
+    return result
+
+
 def _observed_domains(evidence: list[dict[str, Any]]) -> list[str]:
     return sorted({
         domain
@@ -1416,9 +1788,20 @@ def analyze_cross_domain_hardware(
         "cross_file": _cross_file_analysis(evidence, sources),
         "temporal": temporal,
     }
+    modules["knowledge_graph"] = build_hardware_knowledge_graph(
+        sources,
+        compatibility_checks=modules["compatibility"].get("checks", []),
+        source_evidence=evidence,
+    )
+    analyzer_findings = _collect_analyzer_findings(sources, evidence)
+    modules["reasoning"] = _cross_domain_reasoning(
+        evidence,
+        modules,
+        analyzer_findings,
+    )
     domains = _observed_domains(evidence)
     result = {
-        "schema_version": "1.0.0",
+        "schema_version": "1.1.0",
         "output_schema_id": _OUTPUT_SCHEMA["$id"],
         "status": (
             "available"
@@ -1435,6 +1818,7 @@ def analyze_cross_domain_hardware(
             "Cross-domain findings are evidence-linked hypotheses, not causal proof or manufacturer compatibility certification.",
             "Temporal and correlation analysis use explicit per-row timestamps only; document-level collection timestamps are not expanded to samples.",
             "No unit conversion, benchmark normalization, missing-value imputation, or external compatibility database is applied.",
+            "Knowledge graph candidates are not confirmed physical connections; only explicit source relationships are observed edges.",
         ],
     }
     validation = validate_instance_against_schema(result, _OUTPUT_SCHEMA)

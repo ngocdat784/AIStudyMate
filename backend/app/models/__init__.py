@@ -4,6 +4,10 @@ from app.models.api_rate_limit import ApiRateLimitBucket
 from app.models.ai_audit_log import AIAuditLog
 from app.models.hardware_analysis_job import HardwareAnalysisJob
 from app.models.hardware_dataset_cache import HardwareDatasetCache
+from app.models.hardware_telemetry import (
+    HardwareTelemetryDataset,
+    HardwareTelemetryRecord,
+)
 from app.models.improvement import ImprovementCase
 from app.models.integration import IntegrationConnector, IntegrationSyncRun
 from app.models.monitoring import (
@@ -47,6 +51,8 @@ __all__ = [
     "GovernedReportVersion",
     "HardwareAnalysisJob",
     "HardwareDatasetCache",
+    "HardwareTelemetryDataset",
+    "HardwareTelemetryRecord",
     "ImprovementCase",
     "IntegrationConnector",
     "IntegrationSyncRun",

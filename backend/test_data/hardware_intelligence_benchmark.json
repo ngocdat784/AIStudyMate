@@ -135,6 +135,24 @@
       }
     }
   ],
+  "binary_evaluation_cases": [
+    {
+      "case_id": "sas-explicit-identity-positive",
+      "task": "hardware_standard_sas_detection",
+      "target_id": "SAS",
+      "expected_detected": true,
+      "group": "explicit_sas_evidence",
+      "text": "SAS Address; SAS PHY identifier; SAS Link Rate; Serial Attached SCSI"
+    },
+    {
+      "case_id": "sas-generic-storage-fields-negative",
+      "task": "hardware_standard_sas_detection",
+      "target_id": "SAS",
+      "expected_detected": false,
+      "group": "generic_storage_fields",
+      "text": "Device ID; Storage Interface values NVMe and SATA; no vendor-specific protocol evidence"
+    }
+  ],
   "coverage_matrix": [
     {
       "family": "CPU specifications",

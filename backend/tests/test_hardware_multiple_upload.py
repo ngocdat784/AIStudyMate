@@ -251,6 +251,16 @@ class HardwareMultipleUploadTests(unittest.TestCase):
         )
         self.assertEqual(payload["files"][0]["row_count"], 1)
         self.assertEqual(payload["files"][1]["row_count"], 1)
+        multi_profile = payload["multi_dataset_profile"]
+        self.assertEqual(multi_profile["dataset_count"], 2)
+        self.assertEqual(
+            multi_profile["join_policy"]["automatic_join_performed"],
+            False,
+        )
+        self.assertTrue(
+            multi_profile["join_policy"]["row_append_merge_performed"]
+        )
+        self.assertEqual(len(multi_profile["lineage"]), 2)
         self.assertEqual(
             payload["merged_rows"][0]["source_file"],
             "first.csv",
@@ -356,6 +366,11 @@ class HardwareMultipleUploadTests(unittest.TestCase):
         )
         self.assertIsNone(payload["dataset_id"])
         self.assertIn("không nối dòng", payload["merge_note"])
+        multi_profile = payload["multi_dataset_profile"]
+        self.assertEqual(multi_profile["dataset_count"], 2)
+        self.assertFalse(
+            multi_profile["join_policy"]["automatic_join_performed"]
+        )
 
     def test_semicolon_csv_is_parsed_and_defect_type_alias_is_normalized(self):
         semicolon_csv = (
