@@ -11,8 +11,13 @@ from app.services.analysis_capabilities.capability_registry import CapabilityReg
 from app.services.analysis_capabilities.analyzer_validator import assess_analyzer
 from app.services.analysis_router import route_analysis
 from app.services.file_profiling import profile_file
+from app.services.hardware_workbook_analysis import analyze_hardware_workbook
 from app.services.specialized_hardware_analyzers import (
     analyze_specialized_hardware,
+)
+from app.services.telemetry_interoperability import (
+    normalize_telemetry_frames,
+    validate_telemetry_records,
 )
 
 
@@ -47,6 +52,88 @@ def test_profile_file_preserves_version_semantics_and_table_quality() -> None:
     assert inferred_types["BIOS Version"] == "version"
     assert inferred_types["SMBIOS Version"] == "version"
     assert profile["preservation"]["original_headers_preserved"] is True
+
+
+def test_event_telemetry_csv_profiles_and_routes_with_source_evidence() -> None:
+    content = _csv_content(
+        "event_id,device_id,event_timestamp,event_type,metric_name,"
+        "metric_value,metric_unit,severity\n"
+        "EVT-001,CPU-01,2026-12-04T09:30:00Z,measurement,"
+        "cpu_temperature,86,C,warning\n"
+        "EVT-002,CPU-01,2026-12-04T09:31:00Z,measurement,"
+        "fan_speed_rpm,2100,rpm,info\n"
+        "EVT-003,CPU-01,2026-12-04T09:32:00Z,note,"
+        "note_code,CABLE_CHECK,,info\n"
+        "EVT-004,,NOT_A_TIMESTAMP,measurement,"
+        "gpu_temperature,72,C,warning\n"
+    )
+
+    profile = profile_file("events.csv", content)
+    routing = route_analysis(profile)
+    dataframe = pd.read_csv(BytesIO(content))
+    analysis = analyze_specialized_hardware(
+        dataframe,
+        selected_analyzer_ids=set(routing["selected_analyzer_ids"]),
+    )
+
+    assert profile["classification"]["data_types"] == [
+        "event",
+        "telemetry",
+        "time_series",
+    ]
+    assert profile["temporal"]["timestamp_columns"] == ["event_timestamp"]
+    assert profile["temporal"]["timestamped_observation_count"] == 3
+    assert profile["temporal"]["invalid_timestamp_count"] == 1
+    quality = profile["hardware_profile"]["data_quality"]
+    assert quality["uniqueness"]["duplicate_count"] == 0
+    assert quality["temporal_integrity"]["timestamp_column"] == "event_timestamp"
+    assert any(
+        evidence["source_row"] == 5
+        and evidence["record_id"] == "EVT-004"
+        for finding in quality["completeness"]["findings"]
+        for evidence in finding.get("evidence", [])
+    )
+    metric_unit_field = next(
+        field
+        for field in quality["completeness"]["fields"]
+        if field["source_column"] == "metric_unit"
+    )
+    assert metric_unit_field["value_states"]["not_applicable"] == 1
+    assert set(routing["selected_analyzer_ids"]) == {"cpu", "gpu", "thermal"}
+    assert analysis["execution"]["status"] == "completed"
+
+    duplicate_content = content.replace(
+        b"EVT-004,,NOT_A_TIMESTAMP",
+        b"EVT-001,,NOT_A_TIMESTAMP",
+    )
+    duplicate_profile = profile_file("events.csv", duplicate_content)
+    assert duplicate_profile["quality"]["duplicate_rows"] == 1
+    assert (
+        duplicate_profile["hardware_profile"]["data_quality"]["uniqueness"][
+            "duplicate_count"
+        ]
+        == 1
+    )
+
+    frame = pd.read_csv(BytesIO(content))
+    telemetry_records = normalize_telemetry_frames(
+        [frame],
+        [],
+        filename="events.csv",
+    )
+    telemetry_by_name = {
+        record["metric_name_raw"]: record
+        for record in telemetry_records
+    }
+    assert telemetry_by_name["cpu_temperature"]["canonical_metric"] == "cpu.temperature"
+    assert telemetry_by_name["fan_speed_rpm"]["canonical_metric"] == "fan.speed"
+    assert telemetry_by_name["cpu_temperature"]["timestamp_raw"] == (
+        "2026-12-04T09:30:00Z"
+    )
+    assert telemetry_by_name["cpu_temperature"]["attributes"][
+        "telemetry.event_id"
+    ] == "EVT-001"
+    assert validate_telemetry_records(telemetry_records)["status"] == "valid"
 
 
 def test_xlsx_profile_counts_source_columns_and_empty_sheets() -> None:
@@ -88,6 +175,162 @@ def test_xlsx_with_only_empty_sheets_profiles_as_empty() -> None:
     assert profile["structure"]["row_count"] == 0
     assert profile["structure"]["empty_sheets"] == ["Blank"]
     assert profile["sheet_profiles"][0]["status"] == "empty"
+
+
+def test_multidomain_workbook_profiles_each_sheet_with_contextual_fields() -> None:
+    workbook = Workbook()
+    workbook.active.title = "README"
+    workbook.active.append(["Description", "Notes"])
+    workbook.active.append(["Test workbook", "Multi-domain"])
+    sheets = {
+        "Hardware_Inventory": [
+            ["device_id", "system_ram_gb", "inventory_date"],
+            ["HW-01", 64, "2026-12-01"],
+        ],
+        "CPU_Benchmark": [
+            ["device_id", "workload", "benchmark_score", "benchmark_version"],
+            ["CPU-01", "render", 1200, "1.0"],
+        ],
+        "GPU_Telemetry": [
+            [
+                "device_id",
+                "timestamp",
+                "gpu_temperature_C",
+                "hotspot_temperature_C",
+                "gpu_clock_MHz",
+                "gpu_utilization_percent",
+            ],
+            ["GPU-01", "2026-12-01T09:00:00Z", 68, 75, 1800, 80],
+        ],
+        "Storage_Health": [
+            ["device_id", "temperature_C", "power_on_hours", "observed_at"],
+            ["SSD-01", 40, 1000, "2026-12-01T09:00:00Z"],
+        ],
+        "Production_Daily": [
+            ["plant_id", "line_id", "production_date", "target_units", "actual_units"],
+            ["P-01", "L-01", "2026-12-01", 100, 95],
+        ],
+        "Quality_Inspection": [
+            ["inspection_id", "line_id", "inspection_date", "defect_type", "defect_count"],
+            ["Q-01", "L-01", "2026-12-01", "scratch", 2],
+        ],
+    }
+    for name, rows in sheets.items():
+        worksheet = workbook.create_sheet(name)
+        for row in rows:
+            worksheet.append(row)
+    output = BytesIO()
+    workbook.save(output)
+
+    profile = profile_file("multidomain.xlsx", output.getvalue())
+
+    profiles = {
+        sheet["source_sheet"]: sheet
+        for sheet in profile["sheet_profiles"]
+    }
+    assert "production" in profiles["Production_Daily"]["domains"]
+    assert "quality" in profiles["Quality_Inspection"]["domains"]
+    assert "production" not in profiles["Quality_Inspection"]["domains"]
+    assert "time_series" in profiles["Production_Daily"]["data_types"]
+    assert "time_series" not in profiles["Quality_Inspection"]["data_types"]
+    assert profiles["Hardware_Inventory"]["column_mapping"]["system_ram_gb"] == "system_memory"
+    assert profiles["Hardware_Inventory"]["unknown_fields"] == []
+    assert profiles["Hardware_Inventory"]["temporal"]["has_timestamp"] is False
+    assert profiles["Production_Daily"]["temporal"]["timestamp_columns"] == [
+        "production_date",
+    ]
+    production_route = route_analysis(
+        profile,
+        custom_prompt="Analyze production output",
+    )
+    quality_route = route_analysis(
+        profile,
+        custom_prompt="Analyze quality inspections",
+    )
+    assert production_route["selected_analyzer_ids"] == ["production"]
+    assert quality_route["selected_analyzer_ids"] == ["quality"]
+
+    gpu = profiles["GPU_Telemetry"]
+    assert gpu["column_mapping"]["hotspot_temperature_C"] == "gpu_hotspot_temperature"
+    assert gpu["column_mapping"]["gpu_clock_MHz"] == "gpu_clock"
+    assert {
+        item["sensor_id"] for item in gpu["recognized_sensors"]
+    } >= {"gpu_hotspot_temperature", "gpu_clock", "gpu_utilization"}
+
+    storage = profiles["Storage_Health"]
+    assert storage["column_mapping"]["temperature_C"] == "storage_temperature"
+    assert storage["column_mapping"]["power_on_hours"] == "storage.power_on_hours"
+    assert {
+        (item["column"], item["normalized_unit"])
+        for item in storage["unit_profile"]
+    } >= {("temperature_C", "Cel"), ("power_on_hours", "h")}
+    assert all(
+        item["sensor_id"] != "power"
+        for item in storage["recognized_sensors"]
+    )
+
+    analysis = analyze_hardware_workbook(
+        "multidomain.xlsx",
+        output.getvalue(),
+        file_profile=profile,
+    )
+    assert analysis is not None
+    assert analysis["analysis_type"] == "multi_domain_workbook"
+    assert analysis["dataset_classification"]["analyses"]["production"]["ready"]
+    assert analysis["dataset_classification"]["analyses"]["quality"]["ready"]
+    assert analysis["unknown_fields"]["by_sheet"] == {}
+    assert "inventory_date" not in analysis["unknown_fields"]["by_sheet"].get(
+        "Hardware_Inventory",
+        [],
+    )
+    workbook_profiles = {
+        item["source_sheet"]: item
+        for item in analysis["hardware_workbook_analysis"]["sheet_profiles"]
+    }
+    assert workbook_profiles["Storage_Health"]["column_mapping"][
+        "temperature_C"
+    ] == "attributes.storage_temperature"
+    assert workbook_profiles["GPU_Telemetry"]["column_mapping"][
+        "hotspot_temperature_C"
+    ] == "attributes.gpu.hotspot_temperature"
+    routes = {
+        item["source_sheet"]: set(item["selected_analyzer_ids"])
+        for item in analysis["sheet_analysis_routing"]
+    }
+    assert routes["Production_Daily"] == {"production"}
+    assert routes["Quality_Inspection"] == {"quality"}
+    assert "production" not in routes["Hardware_Inventory"]
+    assert "performance" in routes["CPU_Benchmark"]
+    assert {"gpu", "thermal", "performance"} <= routes["GPU_Telemetry"]
+    assert {
+        item["source_sheet"]: item["status"]
+        for item in analysis["production_intelligence_by_sheet"]
+    } == {"Production_Daily": "completed"}
+    assert {
+        item["source_sheet"]: item["status"]
+        for item in analysis["quality_intelligence_by_sheet"]
+    } == {"Quality_Inspection": "completed"}
+    quality_requested = analyze_hardware_workbook(
+        "multidomain.xlsx",
+        output.getvalue(),
+        file_profile=profile,
+        analysis_routing=route_analysis(
+            profile,
+            custom_prompt="Analyze quality inspections",
+        ),
+    )
+    assert quality_requested is not None
+    requested_routes = {
+        item["source_sheet"]: set(item["selected_analyzer_ids"])
+        for item in quality_requested["sheet_analysis_routing"]
+    }
+    assert requested_routes["Quality_Inspection"] == {"quality"}
+    assert requested_routes["Production_Daily"] == set()
+    assert quality_requested["production_intelligence_by_sheet"] == []
+    assert {
+        item["source_sheet"]: item["status"]
+        for item in quality_requested["quality_intelligence_by_sheet"]
+    } == {"Quality_Inspection": "completed"}
 
 
 def test_prompt_routes_only_requested_applicable_analyzers() -> None:

@@ -1643,6 +1643,43 @@ def export_hardware_report(
     )
 
 
+def _is_compatible_hardware_workbook(
+    analysis: dict[str, Any] | None,
+) -> bool:
+    if analysis is None:
+        return False
+    if analysis.get("analysis_type") == "hardware_standards_test_suite":
+        return True
+
+    hardware_domains = {
+        "hardware",
+        "cpu",
+        "gpu",
+        "graphics",
+        "processor_architecture",
+        "memory",
+        "ram_memory_architecture",
+        "storage",
+        "storage_reliability",
+        "firmware",
+        "thermal",
+        "power",
+        "environmental",
+        "telemetry",
+        "bus_connectivity",
+        "system_hardware_firmware",
+        "hardware_interface",
+    }
+    dataset_classification = analysis.get("dataset_classification") or {}
+    file_profile = analysis.get("file_profile") or {}
+    file_classification = file_profile.get("classification") or {}
+    domains = set(dataset_classification.get("domains") or [])
+    domains.update(file_classification.get("domains") or [])
+    for sheet in file_profile.get("sheet_profiles") or []:
+        domains.update(sheet.get("domains") or [])
+    return bool(domains & hardware_domains)
+
+
 async def _is_hardware_multi_file_request(
     upload_results: list[dict[str, Any]],
 ) -> bool:
@@ -1676,11 +1713,7 @@ async def _is_hardware_multi_file_request(
             filename,
             content,
         )
-        if (
-            workbook_analysis is not None
-            and workbook_analysis.get("analysis_type")
-            == "hardware_standards_test_suite"
-        ):
+        if _is_compatible_hardware_workbook(workbook_analysis):
             item["workbook_analysis"] = workbook_analysis
             return True
 
@@ -1765,12 +1798,10 @@ async def _analyze_hardware_multi_files(
                 )
 
             is_hardware_data = classification.get("domain") == "hardware"
-            is_test_suite = (
-                workbook_analysis is not None
-                and workbook_analysis.get("analysis_type")
-                == "hardware_standards_test_suite"
+            is_compatible_workbook = _is_compatible_hardware_workbook(
+                workbook_analysis
             )
-            if not is_hardware_data and not is_test_suite:
+            if not is_hardware_data and not is_compatible_workbook:
                 file_analyses.append(
                     {
                         "filename": filename,

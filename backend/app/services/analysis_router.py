@@ -19,6 +19,8 @@ _INTENT_TERMS = {
     "thermal": ("thermal", "temperature", "temp", "nhiệt độ", "quạt", "fan"),
     "diagnostic": ("diagnostic", "health", "status", "lỗi", "sức khỏe", "chẩn đoán"),
     "performance": ("benchmark", "performance", "fps", "throughput", "latency", "hiệu năng"),
+    "production": ("production", "manufacturing", "sản xuất", "sản lượng"),
+    "quality": ("quality", "inspection", "defect", "chất lượng", "kiểm tra", "lỗi sản phẩm"),
 }
 _RULE_VERSION = "1.0.0"
 

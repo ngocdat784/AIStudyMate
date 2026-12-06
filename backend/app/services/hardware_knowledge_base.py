@@ -91,6 +91,8 @@ def _match_sensors(column: str) -> list[dict[str, str]]:
     if not isinstance(sensors, list):
         raise ValueError("Sensor dictionary must contain a sensors list.")
     normalized = _normalize_header(column).replace("_", " ")
+    if re.search(r"\bpower on hours?\b", normalized):
+        return []
     matches: list[tuple[int, dict[str, str]]] = []
     for sensor in sensors:
         if not isinstance(sensor, dict):
@@ -268,6 +270,7 @@ def _resolve_semantic_attribute(
     context: str,
     device_context: str,
 ) -> dict[str, Any] | None:
+    label = str(label).replace("_", " ").replace("-", " ")
     unit_dimensions = {
         dimension
         for unit in units
@@ -553,9 +556,9 @@ def profile_hardware_dataframe(
             normalized_columns[name]
             for name in (
                 "sensor",
-                "sensor name",
-                "sensor label",
-                "metric name",
+                "sensor_name",
+                "sensor_label",
+                "metric_name",
             )
             if name in normalized_columns
         ),
@@ -567,9 +570,9 @@ def profile_hardware_dataframe(
             "unit",
             "units",
             "uom",
-            "measurement unit",
-            "reading unit",
-            "metric unit",
+            "measurement_unit",
+            "reading_unit",
+            "metric_unit",
         )
         if name in normalized_columns
     ]
@@ -802,7 +805,7 @@ def profile_hardware_dataframe(
                 r"\b(cpu|processor|gpu|graphics|memory|ram|dram|ddr|"
                 r"temperature|temp|thermal|voltage|fan|pump|power|"
                 r"voltage|clock|rpm|nvme|disk|storage)\b",
-                value,
+                value.replace("_", " ").replace("-", " "),
                 re.I,
             )
             for value in sensor_values
@@ -1058,6 +1061,14 @@ def profile_hardware_dataframe(
             dataframe[source].items()
         ):
             if classify_value_state(raw_value) != "present":
+                continue
+            if (
+                sensor_column
+                and target == "sensor_value"
+                and not _match_sensors(
+                    str(dataframe.at[row_index, sensor_column])
+                )
+            ):
                 continue
             row_unit = source_unit
             if row_unit is None and (sensor_column or len(numeric_columns) == 1):

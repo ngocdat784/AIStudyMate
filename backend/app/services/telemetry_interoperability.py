@@ -30,6 +30,9 @@ _METRIC_ALIASES = {
 }
 _METRIC_UNIT_DIMENSIONS = {
     "temperature": "temperature",
+    "cpu.temperature": "temperature",
+    "gpu.temperature": "temperature",
+    "storage.temperature": "temperature",
     "voltage": "voltage",
     "fan.speed": "rotation",
     "memory.used": "information",
@@ -194,6 +197,7 @@ def normalize_telemetry_frames(
             "device",
             "device_name",
             "hardware_device",
+            "device_id",
         )
         if metric_column is None or value_column is None:
             continue
@@ -202,6 +206,8 @@ def normalize_telemetry_frames(
         timestamp_column = _column_name(
             columns,
             "timestamp",
+            "event_timestamp",
+            "event_time",
             "time",
             "collected_at",
             "time_unix_nano",
@@ -234,6 +240,9 @@ def normalize_telemetry_frames(
             "instrumentation_scope_version",
         )
         schema_url_column = _column_name(columns, "schema_url")
+        event_id_column = _column_name(columns, "event_id", "event_identifier")
+        event_type_column = _column_name(columns, "event_type")
+        severity_column = _column_name(columns, "severity", "event_severity")
         source_row_column = _column_name(columns, "_source_row_start")
         if (
             metric_column.casefold() == "name"
@@ -305,6 +314,20 @@ def normalize_telemetry_frames(
                     "hardware.device_label",
                     device_label,
                 )
+                if _column_key(device_column) == "device_id":
+                    metric_attributes.setdefault(
+                        "hardware.identifiers.device_id",
+                        device_label,
+                    )
+            for source_column, target in (
+                (event_id_column, "telemetry.event_id"),
+                (event_type_column, "telemetry.event_type"),
+                (severity_column, "telemetry.severity"),
+            ):
+                if source_column:
+                    value = _as_text(row[source_column])
+                    if value:
+                        metric_attributes.setdefault(target, value)
             row_number = row_index + 2
             if source_row_column is not None:
                 source_start = _as_number(row[source_row_column])

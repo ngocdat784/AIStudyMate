@@ -289,8 +289,12 @@ _DEFINITIONS = (
             "cpu_temperature": ("cpu temperature", "cpu temp"),
             "cpu.package_temperature": ("cpu package temperature", "cpu package temp"),
             "gpu_temperature": ("gpu temperature", "gpu temp"),
+            "gpu.hotspot_temperature": (
+                "gpu hotspot temperature",
+                "hotspot temperature",
+            ),
             "memory_temperature": ("memory temperature", "ram temperature"),
-            "storage_temperature": (
+            "power_thermal.storage_temperature": (
                 "storage temperature",
                 "ssd temperature",
                 "drive temperature",
@@ -310,8 +314,9 @@ _DEFINITIONS = (
             "cpu_temperature": "temperature",
             "cpu.package_temperature": "temperature",
             "gpu_temperature": "temperature",
+            "gpu.hotspot_temperature": "temperature",
             "memory_temperature": "temperature",
-            "storage_temperature": "temperature",
+            "power_thermal.storage_temperature": "temperature",
             "power_thermal.temperature": "temperature",
             "cpu.thermal_limit": "temperature",
             "power_thermal.thermal_trip_point": "temperature",
@@ -602,10 +607,31 @@ def _build_input(
         target: column
         for column, target in target_by_column.items()
     }
-    sensor_column = reverse_targets.get("sensor_name")
-    value_column = reverse_targets.get("sensor_value")
+    sensor_column = reverse_targets.get("sensor_name") or next(
+        (
+            str(column)
+            for column in dataframe.columns
+            if _normalize(column) in {"metric name", "metric"}
+        ),
+        None,
+    )
+    value_column = reverse_targets.get("sensor_value") or next(
+        (
+            str(column)
+            for column in dataframe.columns
+            if _normalize(column) in {"metric value"}
+        ),
+        None,
+    )
     device_column = reverse_targets.get("hardware.device_label")
-    unit_column = reverse_targets.get("sensor.reading_unit")
+    unit_column = reverse_targets.get("sensor.reading_unit") or next(
+        (
+            str(column)
+            for column in dataframe.columns
+            if _normalize(column) in {"metric unit"}
+        ),
+        None,
+    )
     device_id_column = next(
         (
             str(column)

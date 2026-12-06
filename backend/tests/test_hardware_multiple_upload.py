@@ -372,6 +372,119 @@ class HardwareMultipleUploadTests(unittest.TestCase):
             multi_profile["join_policy"]["automatic_join_performed"]
         )
 
+    def test_endpoint_accepts_mixed_multisheet_workbook_with_event_csv(self):
+        workbook = Workbook()
+        inventory = workbook.active
+        inventory.title = "Hardware_Inventory"
+        inventory.append(["device_id", "device_name", "cpu_model"])
+        inventory.append(["HW-001", "Workstation Alpha", "Xeon W5"])
+        inventory.append(["HW-002", "Workstation Beta", "Xeon W3"])
+
+        gpu = workbook.create_sheet("GPU_Telemetry")
+        gpu.append(["device_id", "timestamp", "gpu_temperature_C"])
+        gpu.append(["HW-001", "2026-11-10T10:00:00Z", 68])
+        gpu.append(["HW-001", "2026-11-10T10:05:00Z", 70])
+        gpu.append(["HW-002", "2026-11-10T10:00:00Z", 62])
+
+        production = workbook.create_sheet("Production_Daily")
+        production.append(
+            ["plant_id", "line_id", "production_date", "actual_units"]
+        )
+        production.append(["PLANT-A", "LINE-01", "2026-11-10", 120])
+
+        quality = workbook.create_sheet("Quality_Inspection")
+        quality.append(
+            ["inspection_id", "inspection_date", "defect_type", "defect_count"]
+        )
+        quality.append(["QI-001", "2026-11-10", "Surface defect", 2])
+
+        workbook_buffer = io.BytesIO()
+        workbook.save(workbook_buffer)
+        event_csv = (
+            b"event_id,device_id,event_timestamp,event_type,metric_name,"
+            b"metric_value,metric_unit,severity\n"
+            b"EVT-001,HW-001,2026-11-10T10:01:00Z,measurement,"
+            b"gpu_temperature,69,Cel,medium\n"
+            b"EVT-002,HW-001,2026-11-10T10:03:00Z,measurement,"
+            b"gpu_temperature,63,Cel,low\n"
+            b"EVT-003,,2026-11-10T10:04:00Z,unassigned,"
+            b"fan_speed_rpm,1200,rpm,unknown\n"
+        )
+
+        response = self.client.post(
+            "/api/hardware/analyze-multiple",
+            files=[
+                (
+                    "files",
+                    (
+                        "HardwareAI_M14_MultiSheet_Test.xlsx",
+                        workbook_buffer.getvalue(),
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    ),
+                ),
+                (
+                    "files",
+                    (
+                        "HardwareAI_M14_MultiFile_Events_Test.csv",
+                        event_csv,
+                        "text/csv",
+                    ),
+                ),
+            ],
+        )
+
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertEqual(payload["analysis_type"], "hardware_multi_file")
+        self.assertEqual(payload["files_analyzed"], 2)
+        self.assertEqual(payload["files_incompatible"], 0)
+        self.assertEqual(payload["files_failed"], 0)
+        self.assertEqual(
+            [item["status"] for item in payload["file_analyses"]],
+            ["analyzed", "analyzed"],
+        )
+        self.assertEqual(
+            payload["file_analyses"][0]["analysis_type"],
+            "multi_domain_workbook",
+        )
+
+        multi_profile = payload["multi_dataset_profile"]
+        self.assertEqual(multi_profile["dataset_count"], 2)
+        workbook_profile = multi_profile["datasets"][0]
+        self.assertEqual(
+            set(workbook_profile["domains"]),
+            {"hardware", "manufacturing", "production", "quality"},
+        )
+        self.assertEqual(
+            {table["source_sheet"] for table in workbook_profile["tables"]},
+            {
+                "Hardware_Inventory",
+                "GPU_Telemetry",
+                "Production_Daily",
+                "Quality_Inspection",
+            },
+        )
+        inventory_relationship = next(
+            relationship
+            for relationship in multi_profile["relationships"]
+            if relationship["source_sheet"] == "Hardware_Inventory"
+        )
+        self.assertEqual(inventory_relationship["cardinality"], "one_to_many")
+        self.assertEqual(inventory_relationship["status"], "partial_match")
+        self.assertEqual(inventory_relationship["target_missing_key_count"], 1)
+        gpu_alignment = next(
+            alignment
+            for alignment in multi_profile["temporal_alignments"]
+            if alignment["source_sheets"][0] == "GPU_Telemetry"
+        )
+        self.assertEqual(gpu_alignment["status"], "overlapping")
+        self.assertFalse(
+            multi_profile["join_policy"]["automatic_join_performed"]
+        )
+        self.assertFalse(
+            multi_profile["join_policy"]["row_append_merge_performed"]
+        )
+
     def test_semicolon_csv_is_parsed_and_defect_type_alias_is_normalized(self):
         semicolon_csv = (
             "Date;Product;Model;Component;Supplier;Batch;"

@@ -24,8 +24,10 @@ _DEVICE_ID_HEADERS = {
     "asset id",
     "serial number",
 }
+_EVENT_ID_HEADERS = {"event id", "event identifier"}
 _TIMESTAMP_HEADER = re.compile(
     r"\b(timestamp|observed at|observation time|collected at|collection time|"
+    r"event timestamp|event time|occurred at|"
     r"snapshot date|snapshot time|reading time|measurement time)\b",
     re.I,
 )
@@ -38,14 +40,18 @@ _EXPECTED_ENTITY_FIELDS = {
 
 
 def _normalized_header(value: Any) -> str:
-    return re.sub(r"[\W]+", " ", str(value).strip().casefold()).strip()
+    return re.sub(
+        r"[\W]+",
+        " ",
+        str(value).strip().casefold().replace("_", " "),
+    ).strip()
 
 
 def _is_timestamp_header(value: Any) -> bool:
     header = _normalized_header(value)
     if header in {"bios date", "bios release date", "firmware date"}:
         return False
-    return bool(_TIMESTAMP_HEADER.search(str(value))) or header in {
+    return bool(_TIMESTAMP_HEADER.search(header)) or header in {
         "date",
         "datetime",
         "time",
@@ -60,6 +66,16 @@ def _missing(value: Any) -> bool:
     ):
         return True
     return isinstance(value, str) and not value.strip()
+
+
+def _evidence_value(value: Any) -> Any:
+    if _missing(value):
+        return None
+    if hasattr(value, "item") and callable(value.item):
+        return value.item()
+    if hasattr(value, "isoformat") and callable(value.isoformat):
+        return value.isoformat()
+    return value
 
 
 def classify_value_state(value: Any) -> str:
@@ -114,6 +130,22 @@ def validate_hardware_data_quality(
     }
     completeness_findings: list[dict[str, Any]] = []
     completeness_fields: list[dict[str, Any]] = []
+    metric_name_column = next(
+        (
+            str(column)
+            for column in dataframe.columns
+            if _normalized_header(column) == "metric name"
+        ),
+        None,
+    )
+    metric_value_column = next(
+        (
+            str(column)
+            for column in dataframe.columns
+            if _normalized_header(column) == "metric value"
+        ),
+        None,
+    )
     for source, target in column_mapping.items():
         if source not in dataframe.columns:
             continue
@@ -125,8 +157,26 @@ def validate_hardware_data_quality(
             "not_measured": 0,
             "present": 0,
         }
-        for value in dataframe[source].tolist():
+        states_for_column = []
+        for position, value in enumerate(dataframe[source].tolist()):
             state = classify_value_state(value)
+            if (
+                state == "null"
+                and _normalized_header(source) == "metric unit"
+                and metric_name_column
+                and metric_value_column
+                and classify_value_state(
+                    dataframe.iloc[position][metric_value_column]
+                ) == "present"
+                and pd.isna(
+                    pd.to_numeric(
+                        dataframe.iloc[position][metric_value_column],
+                        errors="coerce",
+                    )
+                )
+            ):
+                state = "not_applicable"
+            states_for_column.append(state)
             field_states[state] += 1
             states[state] += 1
         completeness_fields.append({
@@ -136,11 +186,43 @@ def validate_hardware_data_quality(
             "value_states": field_states,
         })
         if field_states["null"]:
+            missing_positions = [
+                position
+                for position, state in enumerate(states_for_column)
+                if state == "null"
+            ]
+            event_id_column = next(
+                (
+                    str(column)
+                    for column in dataframe.columns
+                    if _normalized_header(column) in _EVENT_ID_HEADERS
+                ),
+                None,
+            )
             completeness_findings.append({
                 "type": "missing_values",
                 "source_column": str(source),
                 "canonical_field": str(target).removeprefix("attributes."),
                 "count": field_states["null"],
+                "source_rows": [position + 2 for position in missing_positions],
+                "evidence": [
+                    {
+                        "source_filename": dataframe.attrs.get(
+                            "source_filename"
+                        ),
+                        "source_row": position + 2,
+                        "source_column": str(source),
+                        "raw_value": _evidence_value(
+                            dataframe.iloc[position][source]
+                        ),
+                        "record_id": _evidence_value(
+                            dataframe.iloc[position][event_id_column]
+                        )
+                        if event_id_column
+                        else None,
+                    }
+                    for position in missing_positions
+                ],
             })
 
     mapped_targets = {
@@ -282,7 +364,15 @@ def validate_hardware_data_quality(
                     ),
                 })
 
-    identifier_column = next(
+    event_id_column = next(
+        (
+            str(column)
+            for column in dataframe.columns
+            if _normalized_header(column) in _EVENT_ID_HEADERS
+        ),
+        None,
+    )
+    identifier_column = event_id_column or next(
         (
             str(column)
             for column in dataframe.columns
@@ -299,7 +389,15 @@ def validate_hardware_data_quality(
     duplicate_count = 0
     if identifier_column:
         values = dataframe[identifier_column].astype("string").str.strip()
-        if timestamp_columns:
+        if event_id_column:
+            duplicate_mask = (
+                values.notna()
+                & values.ne("")
+                & values.str.casefold().ne("nan")
+                & values.duplicated(keep="first")
+            )
+            duplicate_type = "duplicate_event_identifier"
+        elif timestamp_columns:
             observation_times = pd.to_datetime(
                 dataframe[timestamp_columns[0]],
                 errors="coerce",
@@ -378,6 +476,8 @@ def validate_hardware_data_quality(
         referential_status = "not_evaluated"
 
     temporal_findings = []
+    timestamped_observation_count = 0
+    invalid_timestamp_count = 0
     if timestamp_columns:
         timestamp_column = timestamp_columns[0]
         parsed = pd.to_datetime(
@@ -385,11 +485,13 @@ def validate_hardware_data_quality(
             errors="coerce",
             utc=True,
         )
+        timestamped_observation_count = int(parsed.notna().sum())
         for position, (_, value) in enumerate(dataframe[timestamp_column].items()):
             if (
                 classify_value_state(value) == "present"
                 and pd.isna(parsed.iloc[position])
             ):
+                invalid_timestamp_count += 1
                 temporal_findings.append({
                     "type": "invalid_timestamp",
                     "severity": "warning",
@@ -501,6 +603,8 @@ def validate_hardware_data_quality(
             temporal_findings,
             evaluated=bool(timestamp_columns),
             timestamp_column=timestamp_columns[0] if timestamp_columns else None,
+            timestamped_observation_count=timestamped_observation_count,
+            invalid_timestamp_count=invalid_timestamp_count,
             reason=(
                 None
                 if timestamp_columns

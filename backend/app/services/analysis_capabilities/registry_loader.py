@@ -36,4 +36,35 @@ def load_default_registry() -> CapabilityRegistry:
             output_schema=source["output_schema"],
             version=source["version"],
         ))
+    for analyzer_id, domain, data_types, required_fields, optional_fields in (
+        (
+            "production",
+            "production",
+            ("production", "time_series"),
+            ("production_count",),
+            ("production_target", "production_date", "production_line"),
+        ),
+        (
+            "quality",
+            "quality",
+            ("inspection_records",),
+            ("defect_count",),
+            ("defect_type", "inspection_date", "severity"),
+        ),
+    ):
+        registry.register(AnalyzerContract(
+            analyzer_id=analyzer_id,
+            domain=domain,
+            data_types=data_types,
+            required_fields=required_fields,
+            optional_fields=optional_fields,
+            minimum_records=1,
+            supported_formats=_SUPPORTED_FORMATS,
+            output_schema={
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "$id": f"https://hardwareai.local/schemas/{analyzer_id}-output-1.0.json",
+                "type": "object",
+            },
+            version="1.0.0",
+        ))
     return registry

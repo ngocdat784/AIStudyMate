@@ -5,9 +5,10 @@ from typing import Any
 
 
 _TEMPORAL_NAME = re.compile(
-    r"\b(date|time|timestamp|observed_at|ingested_at|collected_at)\b",
+    r"\b(date|time|timestamp|observed|ingested|collected|occurred|event)\b",
     re.IGNORECASE,
 )
+_INVENTORY_DATE = re.compile(r"^inventory[_ ]date$", re.IGNORECASE)
 _ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}(?:[Tt ].*)?$")
 _TIMEZONE_SUFFIX = re.compile(r"(?:[Zz]|[+-]\d{2}:?\d{2})$")
 
@@ -21,14 +22,31 @@ def detect_temporal(
     for table in tables:
         for column in table.get("columns", []):
             name = str(column.get("name", ""))
-            if column.get("inferred_type") == "datetime" or _TEMPORAL_NAME.search(name):
+            if _INVENTORY_DATE.fullmatch(name.strip()):
+                continue
+            normalized_name = re.sub(r"[_-]+", " ", name)
+            explicit_timestamp_header = bool(
+                re.search(
+                    r"\b(timestamp|datetime|date|time)\b",
+                    normalized_name,
+                    re.IGNORECASE,
+                )
+            )
+            if (
+                column.get("inferred_type") == "datetime"
+                or _TEMPORAL_NAME.search(normalized_name)
+            ):
                 samples = [
                     str(row.get(name, "")).strip()
                     for row in records
                     if row.get(name) not in (None, "")
                 ]
                 iso_samples = [value for value in samples if _ISO_DATE.match(value)]
-                if samples and len(iso_samples) / len(samples) < 0.8:
+                if (
+                    samples
+                    and len(iso_samples) / len(samples) < 0.8
+                    and not explicit_timestamp_header
+                ):
                     continue
                 if samples or column.get("inferred_type") == "datetime":
                     timestamp_columns.append(name)

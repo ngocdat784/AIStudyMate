@@ -12,7 +12,11 @@ def detect_units(tables: list[dict[str, Any]]) -> list[dict[str, Any]]:
         for column in table.get("columns", []):
             name = str(column.get("name", ""))
             candidates = list(column.get("units", []))
-            header_unit = unit_from_header(name)
+            header_unit = (
+                None
+                if name.casefold().endswith("_unit")
+                else unit_from_header(name)
+            )
             if header_unit:
                 candidates.append(header_unit)
             for candidate in dict.fromkeys(str(item) for item in candidates):
@@ -25,5 +29,14 @@ def detect_units(tables: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     "raw_unit": candidate,
                     "normalized_unit": normalized,
                     "dimension": unit_dimension(candidate),
+                    "source_sheet": table.get("source_sheet"),
+                    "mapping_method": (
+                        "header_suffix" if candidate == header_unit
+                        else "table_metadata"
+                    ),
+                    "evidence": {
+                        "header": name,
+                        "source_sheet": table.get("source_sheet"),
+                    },
                 })
     return units

@@ -76,13 +76,13 @@ def unit_from_header(header: str) -> str | None:
     _, _, suffixes, canonical_units = _unit_metadata()
     for suffix in canonical_units:
         if re.search(
-            rf"(?:\s+|\[|\(){re.escape(suffix)}\s*[\])]*$",
+            rf"(?:^|[_\s\[(]){re.escape(suffix)}\s*[\])]*$",
             header,
         ):
             return suffix
     for suffix in suffixes:
         match = re.search(
-            rf"(?:\s+|\[|\()({re.escape(suffix)})\s*[\])]*$",
+            rf"(?:^|[_\s\[(])({re.escape(suffix)})\s*[\])]*$",
             header,
             re.IGNORECASE,
         )

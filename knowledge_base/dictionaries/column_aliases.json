@@ -14,6 +14,7 @@
     "Quality Status": ["quality status", "inspection result", "quality result", "trạng thái chất lượng", "kết quả kiểm tra"],
     "attributes.system_manufacturer": ["system manufacturer", "manufacturer", "system_vendor", "computer manufacturer"],
     "attributes.system_model": ["system product", "system model", "computer model"],
+    "attributes.hardware.inventory_date": ["inventory_date", "inventory date", "asset inventory date"],
     "attributes.system_serial_number": ["system serial number", "serial number", "system serial", "serial"],
     "attributes.motherboard_manufacturer": ["baseboard manufacturer", "motherboard manufacturer", "board manufacturer"],
     "attributes.motherboard_model": ["baseboard product", "motherboard model", "board product"],
@@ -95,7 +96,7 @@
     "attributes.power_thermal.power_excursion": ["power excursion", "excursion capability"],
     "attributes.power_thermal.gpu_power_connector": ["GPU power connector", "12V-2x6", "12VHPWR"],
     "attributes.sensor_name": ["sensor name", "sensor", "sensor label"],
-    "attributes.sensor_value": ["sensor value", "sensor reading", "reading value", "current reading", "reading"],
+    "attributes.sensor_value": ["sensor value", "sensor reading", "reading value", "current reading", "reading", "Metric Value"],
     "attributes.device_status": ["device status", "hardware status", "health status", "Firmware Status"],
     "attributes.pci_vendor_id": ["pci vendor id", "pci vendor"],
     "attributes.pci_device_id": ["pci device id", "pci device"],
@@ -192,10 +193,10 @@
     "attributes.redfish.resource_type": ["redfish resource type"],
     "attributes.redfish.member_id": ["member id"],
     "attributes.sensor.type": ["sensor type", "reading type"],
-    "attributes.sensor.reading_unit": ["reading units"],
+    "attributes.sensor.reading_unit": ["reading units", "Metric Unit"],
     "attributes.sensor.health": ["status health"],
     "attributes.sensor.state": ["status state"],
-    "attributes.sensor.timestamp": ["timestamp", "collected at", "Telemetry Timestamp"],
+    "attributes.sensor.timestamp": ["timestamp", "collected at", "Telemetry Timestamp", "Event Timestamp", "Event Time", "Occurred At"],
     "attributes.ipmi.sensor_number": ["sensor number"],
     "attributes.ipmi.lower_critical": ["lower critical"],
     "attributes.ipmi.upper_critical": ["upper critical"],
@@ -238,9 +239,10 @@
     ,"attributes.gpu.vram_capacity": ["VRAM Capacity", "GPU Memory", "Video Memory", "VRAM"]
     ,"attributes.gpu.memory_bandwidth": ["Memory Bandwidth", "GPU Memory Bandwidth"]
     ,"attributes.gpu.memory_bus_width": ["Memory Bus Width", "VRAM Bus Width", "GPU Bus Width"]
-    ,"attributes.gpu.clock": ["GPU Clock", "Graphics Clock", "Boost Clock"]
+    ,"attributes.gpu.clock": ["GPU Clock", "Graphics Clock", "Boost Clock", "gpu_clock_mhz"]
     ,"attributes.gpu.power_limit": ["Power Limit", "GPU Power Limit", "Board Power"]
-    ,"attributes.gpu.utilization": ["GPU Utilization", "Graphics Utilization"]
+    ,"attributes.gpu.utilization": ["GPU Utilization", "Graphics Utilization", "gpu_utilization_percent"]
+    ,"attributes.gpu.hotspot_temperature": ["GPU Hotspot Temperature", "Hotspot Temperature", "Hotspot Temperature C", "hotspot_temperature_C"]
     ,"attributes.gpu.ray_tracing_support": ["Ray Tracing Support", "Ray Tracing", "RT Support"]
     ,"attributes.gpu.vulkan.version": ["Vulkan Version", "Vulkan API Version"]
     ,"attributes.gpu.directx.version": ["DirectX Version", "DX Version"]
@@ -256,7 +258,7 @@
     ,"attributes.gpu.displayport.lanes": ["DisplayPort Lanes", "DP Lane Count"]
     ,"attributes.gpu.hdmi.version": ["HDMI Version"]
     ,"attributes.memory_capacity": ["Memory Capacity", "Module Capacity", "Capacity"]
-    ,"attributes.memory.system_capacity": ["RAM Capacity", "RAM Capacity GB", "System Memory Capacity", "Installed RAM Capacity"]
+    ,"attributes.memory.system_capacity": ["RAM Capacity", "RAM Capacity GB", "System Memory Capacity", "Installed RAM Capacity", "system ram gb", "system_ram_gb", "system memory gb", "system memory capacity gb"]
     ,"attributes.memory.system_type": ["RAM Type", "System Memory Type", "System RAM Type"]
     ,"attributes.memory.system_speed": ["RAM Speed", "RAM Speed MT/s", "System Memory Speed", "System RAM Speed"]
     ,"attributes.memory.vram_capacity": ["GPU Memory GB", "GPU VRAM GB"]
@@ -283,6 +285,9 @@
     ,"attributes.storage.io": ["hw.disk.io", "Disk I/O", "Disk Read Bytes", "Disk Write Bytes"]
     ,"attributes.network.io": ["hw.network.io", "Network I/O", "Network Receive Bytes", "Network Transmit Bytes"]
     ,"attributes.telemetry.metric_name": ["Metric Name"]
+    ,"attributes.telemetry.event_id": ["Event ID", "Event Identifier"]
+    ,"attributes.telemetry.event_type": ["Event Type"]
+    ,"attributes.telemetry.severity": ["Event Severity", "Severity"]
     ,"attributes.telemetry.metric_type": ["Metric Type", "Instrument Type"]
     ,"attributes.telemetry.temporality": ["Temporality", "Aggregation Temporality"]
     ,"attributes.telemetry.monotonic": ["Monotonic", "Is Monotonic"]

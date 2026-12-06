@@ -38,7 +38,7 @@
     },
     {
       "canonical_metric": "fan.speed",
-      "aliases": ["hw.fan.speed", "fan speed", "fan rpm", "fan1 input"],
+      "aliases": ["hw.fan.speed", "fan speed", "fan rpm", "fan1 input", "fan_speed_rpm"],
       "attribute": "attributes.power_thermal.fan_speed"
     },
     {
@@ -48,8 +48,23 @@
     },
     {
       "canonical_metric": "temperature",
-      "aliases": ["hw.temperature", "temperature", "temp", "cpu temperature", "cpu package temperature", "cpu package temp", "gpu temperature", "ambient temperature"],
+      "aliases": ["hw.temperature", "temperature", "temp", "ambient temperature"],
       "attribute": "attributes.power_thermal.temperature"
+    },
+    {
+      "canonical_metric": "cpu.temperature",
+      "aliases": ["cpu_temperature", "cpu temperature", "cpu package temperature", "cpu package temp", "processor temperature"],
+      "attribute": "attributes.cpu_temperature"
+    },
+    {
+      "canonical_metric": "gpu.temperature",
+      "aliases": ["gpu_temperature", "gpu temperature", "graphics temperature"],
+      "attribute": "attributes.gpu_temperature"
+    },
+    {
+      "canonical_metric": "storage.temperature",
+      "aliases": ["storage_temperature", "storage temperature", "ssd temperature", "drive temperature", "disk temperature"],
+      "attribute": "attributes.power_thermal.storage_temperature"
     },
     {
       "canonical_metric": "voltage",

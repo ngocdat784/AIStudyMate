@@ -32,6 +32,7 @@ from app.services.hardware_domain_validation import validate_storage_reliability
 from app.services.hardware_domain_validation import validate_power_thermal_data
 from app.services.specialized_hardware_analyzers import (
     analyze_specialized_hardware,
+    get_specialized_analyzer_contract_sources,
     get_specialized_analyzer_schemas,
 )
 from app.services.cross_domain_hardware_intelligence import (
@@ -41,6 +42,12 @@ from app.services.cross_domain_hardware_intelligence import (
 from app.services.hardware_reasoning_service import build_hardware_reasoning
 from app.services.analysis_router import route_analysis
 from app.services.file_profiling import profile_file
+from app.services.production_intelligence_service import (
+    analyze_production_intelligence,
+)
+from app.services.quality_intelligence_service import (
+    analyze_quality_intelligence,
+)
 from app.services.advanced_hardware_intelligence import (
     analyze_advanced_hardware_intelligence,
 )
@@ -640,6 +647,13 @@ def _profile_sheet(
         contextual_targets.update(
             _CONTEXTUAL_ATTRIBUTE_MAPPINGS["gpu_graphics"]
         )
+        contextual_targets["hotspot_temperature_c"] = (
+            "attributes.gpu.hotspot_temperature"
+        )
+    if "storage" in context_name:
+        contextual_targets["temperature_c"] = (
+            "attributes.storage_temperature"
+        )
     if any(
         token in context_name
         for token in (
@@ -785,6 +799,148 @@ def _profile_sheet(
                 break
     profile["hardware_categories"] = sorted(set(profile["hardware_categories"]))
     return profile
+
+
+def _routing_profile_for_sheet(
+    file_profile: dict[str, Any],
+    sheet_profile: dict[str, Any] | None,
+    sheet_hardware_profile: dict[str, Any] | None,
+) -> dict[str, Any]:
+    if sheet_profile is None:
+        if sheet_hardware_profile is None:
+            return file_profile
+    result = dict(file_profile)
+    if sheet_profile is not None:
+        result["structure"] = {
+            **file_profile["structure"],
+            "row_count": sheet_profile["row_count"],
+            "table_count": sheet_profile["table_count"],
+        }
+        result["classification"] = {
+            **file_profile["classification"],
+            "domains": sheet_profile["domains"],
+            "data_types": sheet_profile["data_types"],
+            "entities": sheet_profile["entities"],
+        }
+        result["temporal"] = sheet_profile["temporal"]
+        result["unit_profile"] = sheet_profile["unit_profile"]
+    hardware_profile = dict(
+        sheet_hardware_profile or file_profile["hardware_profile"]
+    )
+    if sheet_profile is not None:
+        column_mapping = dict(hardware_profile.get("column_mapping", {}))
+        column_mapping.update(sheet_profile["column_mapping"])
+        hardware_profile.update({
+            "column_mapping": column_mapping,
+            "column_semantics": sheet_profile["field_mappings"],
+            "hardware_categories": sorted(set(
+                hardware_profile.get("hardware_categories", [])
+            ) | set(sheet_profile["hardware_categories"])),
+            "recognized_sensors": sheet_profile["recognized_sensors"],
+            "unknown_fields": sheet_profile["unknown_fields"],
+        })
+    result["hardware_profile"] = hardware_profile
+    return result
+
+
+def _route_sheet(
+    file_profile: dict[str, Any],
+    analysis_routing: dict[str, Any],
+    sheet_profile: dict[str, Any] | None,
+    sheet_hardware_profile: dict[str, Any] | None,
+    dataframe: pd.DataFrame,
+) -> dict[str, Any]:
+    prompt = (
+        " ".join(analysis_routing.get("prompt_intents", []))
+        if analysis_routing.get("requested_by_prompt")
+        else None
+    )
+    local_profile = _routing_profile_for_sheet(
+        file_profile,
+        sheet_profile,
+        sheet_hardware_profile,
+    )
+    normalized_columns = {_normalize(column): str(column) for column in dataframe.columns}
+    sensor_column = normalized_columns.get("sensor") or normalized_columns.get(
+        "sensor_name"
+    )
+    value_column = normalized_columns.get("value") or normalized_columns.get(
+        "reading"
+    )
+    unit_column = normalized_columns.get("unit") or normalized_columns.get(
+        "reading_units"
+    )
+    if sensor_column and value_column:
+        semantic_fields = list(
+            local_profile["hardware_profile"].get("column_semantics", [])
+        )
+        for _, row in dataframe.iterrows():
+            description = _normalize(row.get(sensor_column, ""))
+            if not description:
+                continue
+            numeric_value = pd.to_numeric(
+                pd.Series([row.get(value_column)]),
+                errors="coerce",
+            ).iloc[0]
+            if pd.isna(numeric_value):
+                continue
+            if "cpu" in description and "temp" in description:
+                canonical_field = "cpu_temperature"
+                entity = "cpu"
+            elif "gpu" in description and "hotspot" in description:
+                canonical_field = "gpu_hotspot_temperature"
+                entity = "gpu"
+            elif "gpu" in description and "temp" in description:
+                canonical_field = "gpu_temperature"
+                entity = "gpu"
+            else:
+                continue
+            semantic_fields.append({
+                "source_column": sensor_column,
+                "canonical_field": canonical_field,
+                "entity": entity,
+                "data_type": "measurement",
+                "unit": row.get(unit_column) if unit_column else None,
+                "mapping_method": "sensor_row_value_and_unit",
+                "evidence": {
+                    "sensor_name": row.get(sensor_column),
+                    "value": row.get(value_column),
+                    "unit": row.get(unit_column) if unit_column else None,
+                },
+            })
+        local_profile["hardware_profile"]["column_semantics"] = semantic_fields
+    routing = route_analysis(
+        local_profile,
+        custom_prompt=prompt,
+    )
+    if analysis_routing.get("requested_by_prompt"):
+        globally_selected = set(analysis_routing["selected_analyzer_ids"])
+        for decision in routing["decisions"]:
+            if (
+                decision["status"] == "selected"
+                and decision["analyzer_id"] not in globally_selected
+            ):
+                decision["status"] = "not_applicable"
+                decision["reason"] = "not_selected_for_workbook_prompt"
+        routing["selected_analyzer_ids"] = [
+            item["analyzer_id"]
+            for item in routing["decisions"]
+            if item["status"] == "selected"
+        ]
+    return routing
+
+
+def _manufacturing_column_mapping(
+    sheet_profile: dict[str, Any] | None,
+    target_fields: dict[str, str],
+) -> dict[str, str]:
+    if sheet_profile is None:
+        return {}
+    return {
+        source: target_fields[canonical]
+        for source, canonical in sheet_profile["column_mapping"].items()
+        if canonical in target_fields
+    }
 
 
 def _classify_hardware_domains(
@@ -1458,6 +1614,7 @@ def _sensor_readings(sheets: list[ParsedHardwareSheet]) -> list[dict[str, Any]]:
 def _aggregate_profile(
     sheets: list[ParsedHardwareSheet],
     sensor_readings: list[dict[str, Any]],
+    file_profile: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     profiles: list[dict[str, Any]] = []
     raw_columns: list[str] = []
@@ -1467,10 +1624,26 @@ def _aggregate_profile(
     recognized_sensors: list[dict[str, Any]] = []
     unit_mappings: list[dict[str, str]] = []
     total_rows = 0
+    semantic_profiles = {
+        item["source_sheet"]: item
+        for item in (file_profile or {}).get("sheet_profiles", [])
+    }
     for sheet in sheets:
         if sheet.dataframe is None or sheet.role in {"documentation", "test_metadata"}:
             continue
         profile = _profile_sheet(sheet)
+        semantic_profile = semantic_profiles.get(sheet.name)
+        if semantic_profile is not None:
+            semantically_mapped_columns = {
+                field["source_column"]
+                for field in semantic_profile["field_mappings"]
+                if field["mapping_method"] != "unresolved"
+            }
+            profile["unknown_fields"] = [
+                field
+                for field in profile["unknown_fields"]
+                if field["source_column"] not in semantically_mapped_columns
+            ]
         profiles.append({"source_sheet": sheet.name, **profile})
         total_rows += sheet.row_count
         for column in profile["raw_columns"]:
@@ -3128,11 +3301,6 @@ def analyze_hardware_workbook(
     file_profile = file_profile or profile_file(filename, content)
     if analysis_routing is None:
         analysis_routing = route_analysis(file_profile)
-        selected_analyzer_ids = None
-    else:
-        selected_analyzer_ids = set(
-            analysis_routing["selected_analyzer_ids"]
-        )
     sheets = _parse_workbook(content)
     for sheet in sheets:
         if sheet.dataframe is None:
@@ -3240,7 +3408,11 @@ def analyze_hardware_workbook(
     categories = _classify_hardware_domains(sheets)
     smbios_structures = _smbios_structures(sheets)
     sensor_readings = _sensor_readings(sheets)
-    profile, sheet_profiles = _aggregate_profile(sheets, sensor_readings)
+    profile, sheet_profiles = _aggregate_profile(
+        sheets,
+        sensor_readings,
+        file_profile,
+    )
     sheet_profile_map = {
         item["source_sheet"]: item for item in sheet_profiles
     }
@@ -4056,11 +4228,79 @@ def analyze_hardware_workbook(
         for fields in unknown_by_sheet.values()
         for field in fields
     })
+    profiled_sheets = [
+        item
+        for item in file_profile.get("sheet_profiles", [])
+        if item.get("status") == "profiled"
+        and "documentation" not in item.get("domains", [])
+    ]
+    analysis_types_by_sheet = []
+    for item in profiled_sheets:
+        domains = set(item["domains"])
+        if "production" in domains:
+            sheet_analysis_type = "production"
+        elif "quality" in domains:
+            sheet_analysis_type = "quality"
+        elif "benchmark" in domains:
+            sheet_analysis_type = "benchmark"
+        elif "telemetry" in domains:
+            sheet_analysis_type = "telemetry"
+        elif "hardware" in domains or domains & {
+            "cpu", "gpu", "memory", "storage", "firmware", "thermal",
+        }:
+            sheet_analysis_type = "hardware"
+        else:
+            sheet_analysis_type = next(iter(sorted(domains)), "unclassified")
+        analysis_types_by_sheet.append({
+            "source_sheet": item["source_sheet"],
+            "analysis_type": sheet_analysis_type,
+            "domains": sorted(domains),
+            "data_types": item["data_types"],
+        })
+    distinct_analysis_types = {
+        item["analysis_type"] for item in analysis_types_by_sheet
+    }
+    workbook_domains = set(
+        file_profile.get("classification", {}).get("domains", [])
+    )
+    workbook_analysis_type = (
+        "multi_domain_workbook"
+        if len(distinct_analysis_types) > 1
+        and workbook_domains & {"production", "quality"}
+        else analysis_type
+    )
+    production_fields = {
+        field["canonical_field"]
+        for item in profiled_sheets
+        if "production" in item["domains"]
+        for field in item["field_mappings"]
+    }
+    quality_fields = {
+        field["canonical_field"]
+        for item in profiled_sheets
+        if "quality" in item["domains"]
+        for field in item["field_mappings"]
+    }
     classification = {
-        "analysis_type": analysis_type,
-        "domain": classification_domain,
-        "domains": sorted(analysis_domains),
-        "recognized_fields": all_columns,
+        "analysis_type": workbook_analysis_type,
+        "hardware_analysis_type": analysis_type,
+        "domain": (
+            "mixed"
+            if workbook_analysis_type == "multi_domain_workbook"
+            else classification_domain
+        ),
+        "domains": sorted(
+            analysis_domains | (workbook_domains - {"hardware"})
+        ),
+        "analysis_types_by_sheet": analysis_types_by_sheet,
+        "recognized_fields": sorted(
+            set(all_columns)
+            | {
+                field["source_column"]
+                for item in profiled_sheets
+                for field in item["field_mappings"]
+            }
+        ),
         "analyses": {
             key: {
                 "label": label,
@@ -4074,6 +4314,25 @@ def analyze_hardware_workbook(
             )
         },
     }
+    classification["analyses"]["production"]["ready"] = (
+        any(item["row_count"] > 0 for item in profiled_sheets)
+        and "production_count" in production_fields
+    )
+    classification["analyses"]["production"]["matched_fields"] = sorted(
+        production_fields & {
+            "production_count", "production_target", "production_date",
+            "production_line",
+        }
+    )
+    classification["analyses"]["quality"]["ready"] = (
+        any(item["row_count"] > 0 for item in profiled_sheets)
+        and "defect_count" in quality_fields
+    )
+    classification["analyses"]["quality"]["matched_fields"] = sorted(
+        quality_fields & {
+            "defect_count", "defect_type", "inspection_date", "severity",
+        }
+    )
     classification_report = _classification_report(
         categories,
         smbios_structures,
@@ -4144,6 +4403,17 @@ def analyze_hardware_workbook(
         if phase_one_test_report is not None:
             hardware_workbook_analysis["phase1_test_report"] = phase_one_test_report
     specialized_sheet_analyses = []
+    sheet_analysis_routing = []
+    production_intelligence_by_sheet = []
+    quality_intelligence_by_sheet = []
+    profile_by_sheet = {
+        item["source_sheet"]: item
+        for item in file_profile.get("sheet_profiles", [])
+    }
+    specialized_analyzer_ids = {
+        item["analyzer_id"]
+        for item in get_specialized_analyzer_contract_sources()
+    }
     cross_domain_sources = []
     for sheet in data_sheets:
         if sheet.dataframe is None:
@@ -4154,18 +4424,104 @@ def analyze_hardware_workbook(
             content
         ).hexdigest()
         sheet.dataframe.attrs["source_rows_are_excel_indices"] = True
-        hardware_profile = profile_hardware_dataframe(sheet.dataframe)
+        source_profile = profile_by_sheet.get(sheet.name)
+        hardware_profile = _profile_sheet(sheet)
+        if source_profile is not None:
+            hardware_profile["recognized_sensors"] = (
+                source_profile["recognized_sensors"]
+            )
+        sheet_routing = _route_sheet(
+            file_profile,
+            analysis_routing,
+            source_profile,
+            hardware_profile,
+            sheet.dataframe,
+        )
+        selected_for_sheet = set(sheet_routing["selected_analyzer_ids"])
+        sheet_analysis_routing.append({
+            "source_sheet": sheet.name,
+            **sheet_routing,
+        })
         specialized_analysis = None
-        if hardware_profile["hardware_categories"]:
+        specialized_selection = selected_for_sheet & specialized_analyzer_ids
+        if (
+            hardware_profile["hardware_categories"]
+            and (
+                not analysis_routing.get("requested_by_prompt")
+                or specialized_selection
+            )
+        ):
             specialized_analysis = analyze_specialized_hardware(
                 sheet.dataframe,
                 hardware_profile=hardware_profile,
-                selected_analyzer_ids=selected_analyzer_ids,
+                selected_analyzer_ids=specialized_selection,
             )
             specialized_sheet_analyses.append({
                 "sheet_name": sheet.name,
+                "routing": sheet_routing,
                 "analysis": specialized_analysis,
             })
+        if "production" in selected_for_sheet:
+            mapping = _manufacturing_column_mapping(
+                source_profile,
+                {
+                    "production_count": "Production",
+                    "production_target": "Planned Production",
+                    "production_date": "Date",
+                    "production_line": "Line",
+                    "defective_units": "Defective Units",
+                },
+            )
+            try:
+                production_result = analyze_production_intelligence(
+                    sheet.dataframe,
+                    column_mapping=mapping,
+                    include_ai=False,
+                )
+                production_intelligence_by_sheet.append({
+                    "source_sheet": sheet.name,
+                    "analyzer_id": "production",
+                    "status": "completed",
+                    "result": production_result,
+                })
+            except ValueError as error:
+                production_intelligence_by_sheet.append({
+                    "source_sheet": sheet.name,
+                    "analyzer_id": "production",
+                    "status": "failed",
+                    "error": str(error),
+                })
+        if "quality" in selected_for_sheet:
+            mapping = _manufacturing_column_mapping(
+                source_profile,
+                {
+                    "defect_count": "Defects",
+                    "defect_type": "Defect",
+                    "inspection_date": "Date",
+                    "production_line": "Line",
+                    "defective_units": "Defective Units",
+                    "severity": "Quality Status",
+                },
+            )
+            try:
+                quality_result = analyze_quality_intelligence(
+                    sheet.dataframe,
+                    column_mapping=mapping,
+                    include_ai=False,
+                )
+                quality_intelligence_by_sheet.append({
+                    "source_sheet": sheet.name,
+                    "analyzer_id": "quality",
+                    "status": "completed",
+                    "result": quality_result,
+                })
+            except ValueError as error:
+                quality_intelligence_by_sheet.append({
+                    "source_sheet": sheet.name,
+                    "analyzer_id": "quality",
+                    "status": "failed",
+                    "error": str(error),
+                })
         if has_cross_domain_hardware_signals(
             sheet.dataframe,
             hardware_profile,
@@ -4189,6 +4545,19 @@ def analyze_hardware_workbook(
         ),
         "sheets": specialized_sheet_analyses,
     }
+    analysis_routing = {
+        **analysis_routing,
+        "sheet_decisions": sheet_analysis_routing,
+    }
+    hardware_workbook_analysis["sheet_analysis_routing"] = (
+        sheet_analysis_routing
+    )
+    hardware_workbook_analysis["production_intelligence_by_sheet"] = (
+        production_intelligence_by_sheet
+    )
+    hardware_workbook_analysis["quality_intelligence_by_sheet"] = (
+        quality_intelligence_by_sheet
+    )
     cross_domain_hardware_intelligence = analyze_cross_domain_hardware(
         cross_domain_sources
     )
@@ -4264,7 +4633,8 @@ def analyze_hardware_workbook(
             )
     recommendations = list(dict.fromkeys(recommendations))
     result = {
-        "analysis_type": analysis_type,
+        "analysis_type": workbook_analysis_type,
+        "hardware_analysis_type": analysis_type,
         "title": (
             "Phân tích bus và kết nối phần cứng"
             if analysis_type == "hardware_connectivity"
@@ -4339,6 +4709,9 @@ def analyze_hardware_workbook(
         "dataset_classification": classification,
         "file_profile": file_profile,
         "analysis_routing": analysis_routing,
+        "sheet_analysis_routing": sheet_analysis_routing,
+        "production_intelligence_by_sheet": production_intelligence_by_sheet,
+        "quality_intelligence_by_sheet": quality_intelligence_by_sheet,
         "hardware_standards": standards_result,
         "hardware_profile": profile,
         "evidence": evidence,
