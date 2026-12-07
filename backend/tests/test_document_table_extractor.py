@@ -207,3 +207,48 @@ class DocumentTableExtractorTests(unittest.TestCase):
             )
 
         self.assertEqual(error.exception.status_code, 503)
+
+    def test_invalid_extracted_table_shapes_are_audited_as_validation_failures(self):
+        from fastapi import HTTPException
+
+        invalid_tables = [
+            [
+                {
+                    "headers": ["Production", "Defects"],
+                    "rows": [["120"]],
+                }
+            ],
+            [
+                {
+                    "headers": ["Production", ""],
+                    "rows": [["120", "3"]],
+                }
+            ],
+        ]
+        for tables in invalid_tables:
+            with self.subTest(tables=tables):
+                audit = Mock()
+                client = _gemini_response_client(tables)
+                with (
+                    patch.object(settings, "GEMINI_API_KEY", "test-key"),
+                    patch(
+                        "app.services.document_table_extractor.get_client",
+                        return_value=client,
+                    ),
+                    patch(
+                        "app.services.document_table_extractor.AIAuditContext",
+                        return_value=audit,
+                    ),
+                    self.assertRaises(HTTPException) as error,
+                ):
+                    extract_document_tables_with_gemini(
+                        "workbook.xlsx",
+                        _office_archive(_png_bytes()),
+                        None,
+                    )
+
+                self.assertEqual(error.exception.status_code, 502)
+                audit.fail.assert_called_once()
+                self.assertTrue(audit.fail.call_args.kwargs["validation_failed"])
+                audit.succeed.assert_not_called()
+                client.models.generate_content.assert_called_once()

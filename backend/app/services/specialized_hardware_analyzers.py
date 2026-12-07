@@ -226,7 +226,7 @@ _DEFINITIONS = (
             "firmware_version": ("firmware version", "microcode version"),
             "firmware.release_date": ("bios release date", "firmware release date"),
             "firmware.uefi_enabled": ("uefi enabled", "uefi support"),
-            "device_status": ("firmware status", "device status", "health status"),
+            "firmware.status": ("firmware status",),
             "firmware.configuration": ("firmware configuration", "bios setting", "uefi setting"),
             "firmware.acpi_device": ("acpi device", "acpi hardware id", "device path"),
             "firmware.event": ("firmware event", "firmware log", "boot event"),
@@ -294,7 +294,7 @@ _DEFINITIONS = (
                 "hotspot temperature",
             ),
             "memory_temperature": ("memory temperature", "ram temperature"),
-            "power_thermal.storage_temperature": (
+            "storage_temperature": (
                 "storage temperature",
                 "ssd temperature",
                 "drive temperature",
@@ -316,7 +316,7 @@ _DEFINITIONS = (
             "gpu_temperature": "temperature",
             "gpu.hotspot_temperature": "temperature",
             "memory_temperature": "temperature",
-            "power_thermal.storage_temperature": "temperature",
+            "storage_temperature": "temperature",
             "power_thermal.temperature": "temperature",
             "cpu.thermal_limit": "temperature",
             "power_thermal.thermal_trip_point": "temperature",
@@ -334,6 +334,7 @@ _DEFINITIONS = (
         {
             "diagnostic.error_code": ("error code", "fault code", "event id"),
             "device_status": ("device status", "health status", "sensor status"),
+            "firmware.status": ("firmware status",),
             "sensor.health": ("sensor health", "health state"),
             "diagnostic.failure_indicator": ("failure indicator", "hardware failure", "failed"),
             "diagnostic.root_cause_candidate": ("root cause", "diagnostic cause"),
@@ -1193,7 +1194,7 @@ def _run_anomaly_checks(
                     "evidence": [item],
                 })
     elif analyzer_id == "firmware":
-        check_status(("firmware.error", "firmware.event", "device_status"), ("error", "failed", "failure", "fatal"), rule_id="firmware_error_reported", message="Firmware or device log contains an error/failure status.", severity="error")
+        check_status(("firmware.error", "firmware.event", "firmware.status"), ("error", "failed", "failure", "fatal"), rule_id="firmware_error_reported", message="Firmware or device log contains an error/failure status.", severity="error")
         for item in evidence:
             if item["attribute"] == "firmware.error":
                 findings.append({
@@ -1203,7 +1204,7 @@ def _run_anomaly_checks(
                     "evidence": [item],
                 })
             if (
-                item["attribute"] == "device_status"
+                item["attribute"] == "firmware.status"
                 and str(item["raw_value"]).strip().casefold()
                 in {"update available", "update recommended", "update required"}
             ):
@@ -1302,7 +1303,7 @@ def _run_anomaly_checks(
             "gpu_temperature",
             "power_thermal.temperature",
             "power_thermal.memory_temperature",
-            "power_thermal.storage_temperature",
+            "storage_temperature",
         }
         limit_attributes = {
             "cpu.thermal_limit",
@@ -1375,7 +1376,7 @@ def _run_anomaly_checks(
                 "evidence": evidence,
             })
     elif analyzer_id == "diagnostic":
-        check_status(("device_status", "sensor.health", "diagnostic.failure_indicator"), ("failed", "failure", "fault", "critical", "bad"), rule_id="hardware_failure_status_reported", message="Source reports a hardware or sensor failure state.", severity="error")
+        check_status(("device_status", "firmware.status", "sensor.health", "diagnostic.failure_indicator"), ("failed", "failure", "fault", "critical", "bad"), rule_id="hardware_failure_status_reported", message="Source reports a hardware or sensor failure state.", severity="error")
         error_codes = [
             item for item in evidence
             if item["attribute"] == "diagnostic.error_code"
@@ -1388,7 +1389,7 @@ def _run_anomaly_checks(
                 "evidence": error_codes,
             })
         for item in evidence:
-            if item["attribute"] != "device_status":
+            if item["attribute"] not in {"device_status", "firmware.status"}:
                 continue
             status_value = str(item["raw_value"]).strip().casefold()
             if status_value not in {

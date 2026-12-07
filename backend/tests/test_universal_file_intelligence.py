@@ -338,9 +338,9 @@ class UniversalFileIntelligenceTests(unittest.TestCase):
         self.assertEqual(
             [record["canonical_metric"] for record in records],
             [
-                "temperature",
+                "cpu.temperature",
                 "voltage",
-                "temperature",
+                "gpu.temperature",
                 "memory.used",
                 "memory.clock",
                 "fan.speed",

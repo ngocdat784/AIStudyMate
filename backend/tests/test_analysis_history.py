@@ -20,6 +20,10 @@ from app.config import settings
 from app.main import app
 from app.models import AnalysisHistory
 from app.models.monitoring import AlertUser
+from app.routes.hardware import (
+    HARDWARE_ANALYSIS_CONTRACT_VERSION,
+    HARDWARE_ANALYSIS_ORCHESTRATOR_VERSION,
+)
 from app.services.analysis_history_service import create_analysis_history
 from app.services.multi_file_service import store_merged_hardware_dataset
 
@@ -270,7 +274,10 @@ class AnalysisHistoryAPITests(unittest.TestCase):
         self.assertEqual(payload["title"], analysis_result["title"])
         self.assertEqual(payload["summary"], analysis_result["summary"])
         context = payload["analysis_context"]
-        self.assertEqual(context["contract_version"], "1.1.0")
+        self.assertEqual(
+            context["contract_version"],
+            HARDWARE_ANALYSIS_CONTRACT_VERSION,
+        )
         self.assertEqual(context["orchestrator"]["id"], "hardware_upload_analysis")
         self.assertEqual(context["source"]["filename"], "production.csv")
         self.assertEqual(len(context["source"]["sha256"]), 64)
@@ -309,7 +316,8 @@ class AnalysisHistoryAPITests(unittest.TestCase):
             )
             self.assertEqual(
                 history.algorithm_version,
-                "hardware-upload-orchestrator-1.1.0",
+                "hardware-upload-orchestrator-"
+                f"{HARDWARE_ANALYSIS_ORCHESTRATOR_VERSION}",
             )
         history_response = self.client.get(
             f"/api/history/{payload['analysis_history_id']}"
@@ -321,7 +329,8 @@ class AnalysisHistoryAPITests(unittest.TestCase):
         )
         self.assertEqual(
             history_response.json()["algorithm_version"],
-            "hardware-upload-orchestrator-1.1.0",
+            "hardware-upload-orchestrator-"
+            f"{HARDWARE_ANALYSIS_ORCHESTRATOR_VERSION}",
         )
 
     def test_hardware_analyze_does_not_expose_internal_errors(self):
@@ -368,27 +377,31 @@ class AnalysisHistoryAPITests(unittest.TestCase):
             / "phase2_universal_csv_test.csv"
         )
         content = fixture_path.read_bytes()
-        response = self.client.post(
-            "/api/hardware/analyze",
-            files={
-                "file": (
-                    fixture_path.name,
-                    content,
-                    "text/csv",
-                )
-            },
-        )
+        with patch(
+            "app.routes.hardware.generate_hardware_ai_response",
+            return_value={"ai_status": "available"},
+        ):
+            response = self.client.post(
+                "/api/hardware/analyze",
+                files={
+                    "file": (
+                        fixture_path.name,
+                        content,
+                        "text/csv",
+                    )
+                },
+            )
 
         self.assertEqual(response.status_code, 200, response.text)
         payload = response.json()
         context = payload["analysis_context"]
         self.assertEqual(context["source"]["row_count"], 6)
         self.assertEqual(context["source"]["column_count"], 4)
-        self.assertEqual(context["pipeline"]["ai_status"], "not_requested")
+        self.assertEqual(context["pipeline"]["ai_status"], "available")
         self.assertGreater(context["pipeline"]["evidence_reference_count"], 0)
         self.assertEqual(
-            len(context["pipeline"]["analyzer_versions"]),
-            10,
+            set(context["pipeline"]["analyzer_versions"]),
+            set(payload["analysis_routing"]["selected_analyzer_ids"]),
         )
         stages = {
             stage["id"]: stage["status"]
@@ -485,8 +498,11 @@ class AnalysisHistoryAPITests(unittest.TestCase):
                 return_value=analysis_result.copy(),
             ),
             patch(
-                "app.routes.hardware.generate_custom_hardware_response",
-                return_value=custom_response,
+                "app.routes.hardware.generate_hardware_ai_response",
+                return_value={
+                    "ai_status": "available",
+                    "custom_prompt_response": custom_response,
+                },
             ) as custom_prompt,
         ):
             response = self.client.post(
@@ -575,10 +591,10 @@ class AnalysisHistoryAPITests(unittest.TestCase):
                 return_value=analysis_result.copy(),
             ),
             patch(
-                "app.routes.hardware.generate_custom_hardware_response",
+                "app.services.hardware_service.generate_custom_hardware_response",
                 side_effect=RuntimeError("Gemini unavailable"),
             ),
-            self.assertLogs("app.routes.hardware", level="ERROR"),
+            self.assertLogs("app.services.hardware_service", level="WARNING"),
         ):
             response = self.client.post(
                 "/api/hardware/analyze",
@@ -597,8 +613,8 @@ class AnalysisHistoryAPITests(unittest.TestCase):
         self.assertEqual(payload["summary"], "Analysis summary.")
         self.assertEqual(
             payload["custom_prompt_error"],
-            "Không thể tạo phản hồi theo prompt riêng. "
-            "Kết quả phân tích chính vẫn được giữ nguyên.",
+            "Không thể hoàn tất phần diễn giải AI; kết quả phân tích "
+            "xác định vẫn được giữ nguyên.",
         )
 
     def test_hardware_compare_saves_result_with_ai_status(self):

@@ -276,7 +276,7 @@ def test_inventory_aliases_keep_statuses_storage_health_and_sensor_identity():
         "SMART Health Percent": "attributes.storage.health_percent",
         "BIOS Release Date": "attributes.firmware.release_date",
         "UEFI Enabled": "attributes.firmware.uefi_enabled",
-        "Firmware Status": "attributes.device_status",
+        "Firmware Status": "attributes.firmware.status",
         "NVMe Critical Warning": "attributes.nvme.critical_warning",
     }
     for column, target in expected_mappings.items():

@@ -280,6 +280,71 @@ class IndustrialFileIntegrationTests(unittest.TestCase):
             self.assertEqual(sync_count, 1)
             self.assertEqual(dataset_count, 1)
 
+    def test_sync_run_history_filters_paginates_and_returns_detail(self):
+        connector = self._create_connector()
+        first = self.client.post(
+            f"/api/integrations/connectors/{connector['id']}/sync",
+            files=self._file(),
+        )
+        second = self.client.post(
+            f"/api/integrations/connectors/{connector['id']}/sync",
+            files=self._file(
+                "Work Date,Good Qty,Reject Qty,Stop Seconds,Machine Code,ERP Work Center\n"
+                "2026-11-11,110,3,90,m-02,Line B\n"
+            ),
+        )
+        self.assertEqual(first.status_code, 200, first.text)
+        self.assertEqual(second.status_code, 200, second.text)
+        self.assertNotEqual(first.json()["id"], second.json()["id"])
+
+        page_one = self.client.get(
+            "/api/integrations/sync-runs",
+            params={
+                "connector_id": connector["id"],
+                "page": 1,
+                "page_size": 1,
+            },
+        )
+        self.assertEqual(page_one.status_code, 200, page_one.text)
+        self.assertEqual(
+            page_one.json()["pagination"],
+            {
+                "page": 1,
+                "page_size": 1,
+                "total": 2,
+                "total_pages": 2,
+            },
+        )
+        page_two = self.client.get(
+            "/api/integrations/sync-runs",
+            params={
+                "connector_id": connector["id"],
+                "page": 2,
+                "page_size": 1,
+            },
+        )
+        self.assertEqual(page_two.status_code, 200, page_two.text)
+        page_ids = {
+            item["id"]
+            for page in (page_one.json(), page_two.json())
+            for item in page["items"]
+        }
+        self.assertEqual(
+            page_ids,
+            {first.json()["id"], second.json()["id"]},
+        )
+
+        detail = self.client.get(
+            f"/api/integrations/sync-runs/{first.json()['id']}"
+        )
+        self.assertEqual(detail.status_code, 200, detail.text)
+        self.assertEqual(detail.json()["id"], first.json()["id"])
+        self.assertEqual(detail.json()["connector_id"], connector["id"])
+        missing = self.client.get(
+            "/api/integrations/sync-runs/not-a-sync-run"
+        )
+        self.assertEqual(missing.status_code, 404)
+
     def test_invalid_rows_are_quarantined_in_sync_history_without_import(self):
         connector = self._create_connector()
         response = self.client.post(

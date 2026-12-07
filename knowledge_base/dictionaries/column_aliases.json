@@ -1,5 +1,5 @@
 {
-  "version": "1.9.0",
+  "version": "1.10.0",
   "fields": {
     "Date": ["date", "production date", "work date", "inspection date", "manufacturing date", "ngày", "ngày sản xuất", "ngày kiểm tra"],
     "Product": ["product", "product name", "product code", "sản phẩm"],
@@ -22,6 +22,7 @@
     "attributes.bios_version": ["bios version"],
     "attributes.smbios_version": ["smbios version"],
     "attributes.firmware_version": ["firmware version", "uefi version", "uefi firmware version", "firmware revision", "firmware build", "fw build"],
+    "attributes.firmware.status": ["firmware status"],
     "attributes.secure_boot": ["secure boot", "secure_boot_state"],
     "attributes.cpu_model": ["cpu model", "processor", "processor name", "processor model", "cpu name"],
     "attributes.cpu_core_count": ["cpu cores", "core count", "cores", "number of cores", "processor cores", "Physical Cores"],
@@ -97,7 +98,7 @@
     "attributes.power_thermal.gpu_power_connector": ["GPU power connector", "12V-2x6", "12VHPWR"],
     "attributes.sensor_name": ["sensor name", "sensor", "sensor label"],
     "attributes.sensor_value": ["sensor value", "sensor reading", "reading value", "current reading", "reading", "Metric Value"],
-    "attributes.device_status": ["device status", "hardware status", "health status", "Firmware Status"],
+    "attributes.device_status": ["device status", "hardware status", "health status"],
     "attributes.pci_vendor_id": ["pci vendor id", "pci vendor"],
     "attributes.pci_device_id": ["pci device id", "pci device"],
     "attributes.pci.bdf": ["PCI BDF", "PCI address", "Bus Device Function"],

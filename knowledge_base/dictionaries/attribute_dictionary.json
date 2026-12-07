@@ -1,5 +1,5 @@
 {
-  "version": "1.12.0",
+  "version": "1.13.0",
   "attributes": [
     {"id": "system_manufacturer", "label": "System manufacturer", "category": "system_firmware", "data_type": "string"},
     {"id": "system_model", "label": "System model", "category": "system_firmware", "data_type": "string"},
@@ -11,6 +11,7 @@
     {"id": "bios_version", "label": "BIOS version", "category": "system_firmware", "data_type": "string", "value_kind": "version"},
     {"id": "smbios_version", "label": "SMBIOS version", "category": "system_firmware", "data_type": "string", "value_kind": "version"},
     {"id": "firmware_version", "label": "Firmware version", "category": "system_firmware", "data_type": "string"},
+    {"id": "firmware.status", "label": "Firmware status", "category": "system_firmware", "data_type": "string"},
     {"id": "secure_boot", "label": "Secure Boot state", "category": "system_firmware", "data_type": "boolean"},
     {"id": "cpu_model", "label": "CPU model", "category": "cpu", "data_type": "string"},
     {"id": "cpu_core_count", "label": "CPU core count", "category": "cpu", "data_type": "integer", "unit": "count"},

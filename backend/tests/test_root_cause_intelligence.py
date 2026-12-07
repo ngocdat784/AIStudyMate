@@ -189,6 +189,11 @@ class RootCauseAnalyticsTests(unittest.TestCase):
             / "root_cause_intelligence_test.csv"
         )
         frame = pd.read_csv(fixture_path)
+        self.assertEqual(len(frame), 40)
+        self.assertEqual(frame["Product"].nunique(), 2)
+        self.assertEqual(frame["Line"].nunique(), 2)
+        self.assertEqual(frame["Material Lot"].nunique(), 4)
+        self.assertEqual(frame.duplicated().sum(), 0)
 
         result = analyze_root_cause_intelligence(
             frame,
@@ -196,6 +201,8 @@ class RootCauseAnalyticsTests(unittest.TestCase):
             include_ai=False,
         )
 
+        self.assertEqual(result["data_scope"]["data_quality"]["valid_rows"], 40)
+        self.assertEqual(result["data_scope"]["data_quality"]["duplicate_rows"], 0)
         factors = [
             candidate["factor"]
             for candidate in result["root_cause_candidates"]

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from threading import Lock
 
+import pytest
+
 from app.services.analysis_execution.execution_context import ExecutionContext
 from app.services.analysis_execution.execution_graph import (
     ExecutionGraph,
@@ -142,3 +144,58 @@ def test_execution_idempotency_key_tracks_source_and_rule_versions() -> None:
     assert first["execution_id"] != second["execution_id"]
     assert first["idempotency_key"] != third["idempotency_key"]
     assert first["nodes"][-1]["status"] == "completed"
+
+
+@pytest.mark.parametrize(
+    ("nodes", "error"),
+    [
+        (
+            (
+                ExecutionNode("same", "profiling"),
+                ExecutionNode("same", "analyzer"),
+            ),
+            "duplicate node IDs",
+        ),
+        (
+            (ExecutionNode("child", "analyzer", ("missing",)),),
+            "unknown dependencies",
+        ),
+        (
+            (
+                ExecutionNode("first", "analyzer", ("second",)),
+                ExecutionNode("second", "analyzer", ("first",)),
+            ),
+            "dependency cycle",
+        ),
+    ],
+)
+def test_execution_graph_rejects_invalid_dependencies(nodes, error):
+    with pytest.raises(ValueError, match=error):
+        ExecutionGraph(nodes)
+
+
+def test_execution_idempotency_is_order_independent_but_tracks_plan_and_source():
+    base = ExecutionContext.create(
+        source_fingerprint="source-a",
+        plan_version="plan-1",
+        analyzer_ids=["cpu", "gpu"],
+    )
+    reordered = ExecutionContext.create(
+        source_fingerprint="source-a",
+        plan_version="plan-1",
+        analyzer_ids=["gpu", "cpu"],
+    )
+    changed_source = ExecutionContext.create(
+        source_fingerprint="source-b",
+        plan_version="plan-1",
+        analyzer_ids=["cpu", "gpu"],
+    )
+    changed_plan = ExecutionContext.create(
+        source_fingerprint="source-a",
+        plan_version="plan-2",
+        analyzer_ids=["cpu", "gpu"],
+    )
+
+    assert base.idempotency_key == reordered.idempotency_key
+    assert base.idempotency_key != changed_source.idempotency_key
+    assert base.idempotency_key != changed_plan.idempotency_key

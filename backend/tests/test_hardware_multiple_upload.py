@@ -1,6 +1,7 @@
 import csv
 import io
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 import pandas as pd
@@ -374,17 +375,33 @@ class HardwareMultipleUploadTests(unittest.TestCase):
 
     def test_endpoint_accepts_mixed_multisheet_workbook_with_event_csv(self):
         workbook = Workbook()
-        inventory = workbook.active
-        inventory.title = "Hardware_Inventory"
+        readme = workbook.active
+        readme.title = "README"
+        readme.append(["Description", "Notes"])
+        readme.append(["Synthetic M14 workbook", "Sheet-level relationship test"])
+
+        inventory = workbook.create_sheet("Hardware_Inventory")
         inventory.append(["device_id", "device_name", "cpu_model"])
         inventory.append(["HW-001", "Workstation Alpha", "Xeon W5"])
         inventory.append(["HW-002", "Workstation Beta", "Xeon W3"])
+        inventory.append(["HW-003", "Workstation Gamma", "Xeon Gold"])
+
+        cpu = workbook.create_sheet("CPU_Benchmark")
+        cpu.append(
+            ["benchmark_id", "device_id", "workload", "benchmark_score", "observed_at"]
+        )
+        cpu.append(["BEN-001", "HW-001", "render", 1200, "2026-11-10T09:00:00Z"])
+        cpu.append(["BEN-002", "HW-002", "render", 980, "2026-11-10T09:05:00Z"])
 
         gpu = workbook.create_sheet("GPU_Telemetry")
         gpu.append(["device_id", "timestamp", "gpu_temperature_C"])
         gpu.append(["HW-001", "2026-11-10T10:00:00Z", 68])
         gpu.append(["HW-001", "2026-11-10T10:05:00Z", 70])
         gpu.append(["HW-002", "2026-11-10T10:00:00Z", 62])
+
+        storage = workbook.create_sheet("Storage_Health")
+        storage.append(["device_id", "storage_model", "observed_at", "temperature_C"])
+        storage.append(["HW-001", "NVMe-A", "2026-11-10T10:00:00Z", 38])
 
         production = workbook.create_sheet("Production_Daily")
         production.append(
@@ -400,16 +417,12 @@ class HardwareMultipleUploadTests(unittest.TestCase):
 
         workbook_buffer = io.BytesIO()
         workbook.save(workbook_buffer)
-        event_csv = (
-            b"event_id,device_id,event_timestamp,event_type,metric_name,"
-            b"metric_value,metric_unit,severity\n"
-            b"EVT-001,HW-001,2026-11-10T10:01:00Z,measurement,"
-            b"gpu_temperature,69,Cel,medium\n"
-            b"EVT-002,HW-001,2026-11-10T10:03:00Z,measurement,"
-            b"gpu_temperature,63,Cel,low\n"
-            b"EVT-003,,2026-11-10T10:04:00Z,unassigned,"
-            b"fan_speed_rpm,1200,rpm,unknown\n"
+        fixture_path = (
+            Path(__file__).resolve().parents[1]
+            / "test_data"
+            / "m14_multifile_events.csv"
         )
+        event_csv = fixture_path.read_bytes()
 
         response = self.client.post(
             "/api/hardware/analyze-multiple",
@@ -451,15 +464,25 @@ class HardwareMultipleUploadTests(unittest.TestCase):
         multi_profile = payload["multi_dataset_profile"]
         self.assertEqual(multi_profile["dataset_count"], 2)
         workbook_profile = multi_profile["datasets"][0]
-        self.assertEqual(
-            set(workbook_profile["domains"]),
-            {"hardware", "manufacturing", "production", "quality"},
-        )
+        self.assertTrue({
+            "hardware",
+            "cpu",
+            "gpu",
+            "storage",
+            "thermal",
+            "telemetry",
+            "manufacturing",
+            "production",
+            "quality",
+        } <= set(workbook_profile["domains"]))
         self.assertEqual(
             {table["source_sheet"] for table in workbook_profile["tables"]},
             {
+                "README",
                 "Hardware_Inventory",
+                "CPU_Benchmark",
                 "GPU_Telemetry",
+                "Storage_Health",
                 "Production_Daily",
                 "Quality_Inspection",
             },
@@ -471,7 +494,16 @@ class HardwareMultipleUploadTests(unittest.TestCase):
         )
         self.assertEqual(inventory_relationship["cardinality"], "one_to_many")
         self.assertEqual(inventory_relationship["status"], "partial_match")
+        self.assertEqual(inventory_relationship["matched_distinct_values"], 3)
         self.assertEqual(inventory_relationship["target_missing_key_count"], 1)
+        event_id_key = next(
+            key
+            for key in multi_profile["datasets"][1]["candidate_key_columns"]
+            if key["source_column"] == "event_id"
+        )
+        self.assertEqual(event_id_key["distinct_count"], 4)
+        self.assertEqual(event_id_key["duplicate_count"], 1)
+        self.assertEqual(event_id_key["unique_ratio"], 0.8)
         gpu_alignment = next(
             alignment
             for alignment in multi_profile["temporal_alignments"]

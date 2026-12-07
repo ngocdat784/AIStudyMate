@@ -1,0 +1,6 @@
+event_id,device_id,event_timestamp,event_type,metric_name,metric_value,metric_unit,severity
+EVT-010,HW-001,2026-11-10T10:00:00Z,measurement,cpu_temperature,78,Cel,medium
+EVT-012,HW-002,2026-11-10T10:02:00Z,maintenance_note,note_code,CABLE_CHECK,,low
+EVT-012,HW-002,2026-11-10T10:03:00Z,maintenance_note,note_code,CABLE_CHECK_DUPLICATE,,low
+EVT-014,,2026-11-10T10:04:00Z,unassigned_event,fan_speed_rpm,1300,RPM,unknown
+EVT-015,HW-003,NOT_A_TIMESTAMP,timestamp_error,gpu_temperature,85,Cel,high

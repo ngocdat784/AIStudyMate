@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pandas as pd
+import pytest
 
 from app.services.multi_dataset_profiler import profile_multiple_datasets
 
@@ -181,6 +182,18 @@ def test_profiles_event_keys_and_temporal_relationships_per_workbook_sheet() -> 
     )
     assert inventory["temporal"]["timestamp_columns"] == []
     assert gpu_telemetry["temporal"]["timestamp_columns"] == ["timestamp"]
+    workbook_device_keys = [
+        item
+        for item in profile["datasets"][0]["candidate_key_columns"]
+        if item["source_column"] == "device_id"
+    ]
+    assert {
+        item["source_sheet"]: item["distinct_count"]
+        for item in workbook_device_keys
+    } == {
+        "Hardware_Inventory": 2,
+        "GPU_Telemetry": 2,
+    }
     assert profile["datasets"][1]["temporal"]["timestamp_columns"] == [
         "event_timestamp"
     ]
@@ -218,3 +231,158 @@ def test_profiles_event_keys_and_temporal_relationships_per_workbook_sheet() -> 
     assert gpu_alignment["invalid_timestamp_counts"] == [0, 1]
     assert profile["join_policy"]["automatic_join_performed"] is False
     assert profile["join_policy"]["row_append_merge_performed"] is False
+
+
+@pytest.mark.parametrize(
+    ("left_keys", "right_keys", "expected_cardinality", "expected_status"),
+    [
+        (["D-1", "D-2"], ["D-1", "D-2"], "one_to_one", "validated"),
+        (["D-1", "D-2"], ["D-1", "D-1", "D-2"], "one_to_many", "validated"),
+        (["D-1", "D-1"], ["D-1", "D-1"], "many_to_many", "validated"),
+        (["D-1", "D-2"], ["D-1", "D-3"], "one_to_one", "partial_match"),
+    ],
+)
+def test_relationship_cardinality_and_match_coverage_cases(
+    left_keys: list[str],
+    right_keys: list[str],
+    expected_cardinality: str,
+    expected_status: str,
+) -> None:
+    profile = profile_multiple_datasets([
+        {
+            "filename": "inventory.csv",
+            "content": b"inventory",
+            "dataframe": pd.DataFrame({"device_id": left_keys}),
+        },
+        {
+            "filename": "events.csv",
+            "content": b"events",
+            "dataframe": pd.DataFrame({"device_id": right_keys}),
+        },
+    ])
+
+    relationship = profile["relationships"][0]
+    assert relationship["cardinality"] == expected_cardinality
+    assert relationship["status"] == expected_status
+    assert relationship["automatic_join_performed"] is False
+    assert relationship["unmatched_reference_values"] == (
+        1 if expected_status == "partial_match" else 0
+    )
+
+
+def test_blank_keys_are_missing_and_invalid_or_mixed_timestamps_stay_explicit() -> None:
+    profile = profile_multiple_datasets([
+        {
+            "filename": "inventory.csv",
+            "content": b"inventory",
+            "dataframe": pd.DataFrame({
+                "device_id": ["D-1", "D-2"],
+                "inventory_date": ["2026-12-01", "2026-12-02"],
+            }),
+        },
+        {
+            "filename": "events.csv",
+            "content": b"events",
+            "dataframe": pd.DataFrame({
+                "device_id": ["D-1", "  ", "D-3"],
+                "event_timestamp": [
+                    "2026-12-04T10:00:00Z",
+                    "2026-12-04T11:00:00+01:00",
+                    "NOT_A_TIMESTAMP",
+                ],
+            }),
+        },
+    ])
+
+    inventory = profile["datasets"][0]
+    events = profile["datasets"][1]
+    assert inventory["temporal"]["timestamp_columns"] == []
+    assert inventory["temporal"]["valid_timestamp_count"] == 0
+    assert events["temporal"]["timezone_status"] == "explicit"
+    assert events["temporal"]["valid_timestamp_count"] == 2
+    assert events["temporal"]["invalid_timestamp_count"] == 1
+    relationship = profile["relationships"][0]
+    assert relationship["cardinality"] == "one_to_one"
+    assert relationship["status"] == "partial_match"
+    assert relationship["target_missing_key_count"] == 1
+    assert relationship["unmatched_reference_samples"] == ["D-3"]
+    assert profile["temporal_alignments"][0]["status"] == "not_available"
+
+
+def test_all_invalid_and_timezone_naive_timestamps_are_not_aligned() -> None:
+    profile = profile_multiple_datasets([
+        {
+            "filename": "invalid.csv",
+            "content": b"invalid",
+            "dataframe": pd.DataFrame({
+                "event_timestamp": ["bad-1", "bad-2"],
+            }),
+        },
+        {
+            "filename": "naive.csv",
+            "content": b"naive",
+            "dataframe": pd.DataFrame({
+                "observed_at": ["2026-12-04T10:00:00"],
+            }),
+        },
+    ])
+
+    invalid_temporal = profile["datasets"][0]["temporal"]
+    naive_temporal = profile["datasets"][1]["temporal"]
+    assert invalid_temporal["timestamp_columns"] == ["event_timestamp"]
+    assert invalid_temporal["valid_timestamp_count"] == 0
+    assert invalid_temporal["invalid_timestamp_count"] == 2
+    assert invalid_temporal["timezone_status"] == "not_available"
+    assert naive_temporal["timezone_status"] == "missing"
+    assert naive_temporal["start_utc"] is None
+    assert profile["temporal_alignments"][0]["status"] == "not_available"
+
+
+def test_profiles_workbook_domains_without_promoting_production_defects_to_quality() -> None:
+    profile = profile_multiple_datasets([
+        {
+            "filename": "multi_domain.xlsx",
+            "content": b"workbook",
+            "dataframe": pd.DataFrame({
+                "_source_sheet": [
+                    "CPU_Benchmark",
+                    "GPU_Telemetry",
+                    "Storage_Health",
+                    "Production_Daily",
+                    "Quality_Inspection",
+                ],
+                "device_id": ["D-1", "D-1", "D-1", None, None],
+                "benchmark_id": ["B-1", None, None, None, None],
+                "benchmark_score": [100, None, None, None, None],
+                "timestamp": [
+                    None,
+                    "2026-12-04T10:00:00Z",
+                    None,
+                    None,
+                    None,
+                ],
+                "gpu_temperature_C": [None, 68, None, None, None],
+                "storage_model": [None, None, "SSD", None, None],
+                "actual_units": [None, None, None, 100, None],
+                "defect_units": [None, None, None, 3, None],
+                "inspection_id": [None, None, None, None, "QI-1"],
+                "defect_type": [None, None, None, None, "Surface"],
+            }),
+        },
+    ])
+
+    sheets = {
+        table["source_sheet"]: table
+        for table in profile["datasets"][0]["tables"]
+    }
+    assert "cpu" in sheets["CPU_Benchmark"]["domains"]
+    assert "benchmark" in sheets["CPU_Benchmark"]["data_types"]
+    assert {"gpu", "thermal", "telemetry"} <= set(
+        sheets["GPU_Telemetry"]["domains"]
+    )
+    assert "storage" in sheets["Storage_Health"]["domains"]
+    assert {"manufacturing", "production"} <= set(
+        sheets["Production_Daily"]["domains"]
+    )
+    assert "quality" not in sheets["Production_Daily"]["domains"]
+    assert "quality" in sheets["Quality_Inspection"]["domains"]

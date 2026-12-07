@@ -2,12 +2,14 @@
 
 ## Verification snapshot
 
-The following results are the latest recorded local checks for this checkout
-as of 2026-12-02:
+The backend regression results below were rerun locally on 2026-12-07. The
+deployment, frontend, container and backup checks retain their 2026-12-02
+snapshot and were not rerun for this change.
 
 | Area | Result | Boundary |
 | --- | --- | --- |
-| Backend regression | `504 passed, 21 skipped, 41 subtests passed` | Includes unit, API/TestClient, integration, security and regression cases; skipped tests are environment-gated. |
+| Backend regression | `597 passed, 21 skipped, 43 subtests passed` | Full `pytest -q`; skipped tests are environment-gated. |
+| M14 routing regression | `11/11` labeled cases matched; `0` false activations | Regression corpus across CPU, GPU, memory, storage, event telemetry, production, quality, mixed inventory and negative cases; not a statistical accuracy certification. |
 | Focused security/Gemini checks | `52 passed, 7 subtests passed` | Covers security hardening tests and hardware analysis/Gemini retry/client behavior. |
 | Frontend lint | `npm run lint` passed | Static lint only; not a full accessibility audit. |
 | Frontend production build | `npm run build` passed | Build/type-check only; not a full authenticated browser E2E suite. |
@@ -23,13 +25,24 @@ mapping, unit labels, evidence and output-schema validity against labeled
 ground truth. It reports sample counts and separates proposed targets from
 certification.
 
-At the 2026-12-02 run, the labeled corpus contained one HWiNFO-like CSV case
-tagged as both HWiNFO-like telemetry and multi-topic hardware data. Its
-observed rates are regression checks, not meaningful population accuracy
-estimates. Most requested source families are missing or partial.
+At the 2026-12-07 run, the labeled QA corpus still contains one HWiNFO-like CSV
+case tagged as both HWiNFO-like telemetry and multi-topic hardware data; that
+case passed its ground-truth checks. Its observed rates are regression checks,
+not meaningful population accuracy estimates. The M14 multi-file tests now
+also exercise a seven-sheet workbook with event telemetry, duplicate and blank
+keys, malformed timestamps, relationship cardinality, and timezone-aware
+temporal overlap. These deterministic regression scenarios are not additional
+statistical QA samples. Most requested source families are still missing or
+partial.
 Critical-issue detection and unsupported-claim rate are `not_measured` until
 reviewed fault cases and claim-level ground truth are added. No KPI target
 should be represented as achieved certification based on this fixture.
+
+The separate M14 routing corpus has 11 hand-labeled regression cases. It now
+checks production and quality fields against generic file classifications,
+distinguishes firmware status from general device health, and includes mixed
+hardware, memory, storage and event-telemetry inputs. All cases match, but the
+small corpus is not a statistical routing-accuracy certification.
 
 Run the evaluator from `backend/`:
 
@@ -75,6 +88,7 @@ npm run build
 ## Test evidence locations
 
 - Pytest cases: `backend/tests/`
+- M14 multi-file event fixture: `backend/test_data/m14_multifile_events.csv`
 - Hardware ground truth: `backend/test_data/hardware_intelligence_benchmark.json`
 - Latest generated hardware QA result: `backend/test_data/hardware_qa_report.json`
 - CI workflow: `.github/workflows/ci.yml`

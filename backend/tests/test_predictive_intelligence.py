@@ -302,6 +302,7 @@ class PredictiveIntelligenceAPITests(unittest.TestCase):
         body = response.json()
         self.assertEqual(body["data_quality"]["quality_score"], 100)
         self.assertEqual(body["data_quality"]["invalid_rows"], 0)
+        self.assertEqual(body["data_quality"]["rejected_rows"], 0)
         self.assertEqual(
             body["predictive_data_foundation"]["timestamped_row_count"],
             90,
@@ -310,5 +311,24 @@ class PredictiveIntelligenceAPITests(unittest.TestCase):
             body["predictive_data_foundation"]["observed_period_count"],
             45,
         )
+        self.assertEqual(
+            body["predictive_data_foundation"]["status"],
+            "adequate_for_statistical_baseline",
+        )
+        self.assertEqual(
+            body["predictive_data_foundation"]["training_dataset"][
+                "leakage_controls"
+            ],
+            {
+                "features_use_only_prior_observations": True,
+                "splits_are_chronological_and_non_overlapping": True,
+                "validation_selects_baseline_method": True,
+                "test_set_excluded_from_method_selection": True,
+            },
+        )
         self.assertEqual(body["forecasts"]["production"]["status"], "forecasted")
         self.assertEqual(len(body["forecasts"]["production"]["forecast"]), 7)
+        self.assertGreaterEqual(
+            body["forecasts"]["production"]["backtest"]["sample_count"],
+            5,
+        )

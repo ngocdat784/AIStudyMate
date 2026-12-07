@@ -454,7 +454,271 @@ pagination; nhập chúng ở **Parameters**, không ở **Request body**. Ví d
 Endpoint PATCH/DELETE/POST trạng thái vẫn có thể làm thay đổi dữ liệu dù
 không có body. Dùng ID vừa tạo trong database test.
 
-## 8. Kiểm tra response và lỗi
+## 8. Dùng fixture trong backend/test_data để thử Swagger
+
+Chỉ chạy các request ghi dữ liệu trên backend local/staging có database test.
+Các file dưới đây nằm trong `backend/test_data/` của repository; chọn file
+trực tiếp trong **Try it out** của Swagger, không dán nội dung CSV vào JSON.
+
+| Fixture | Endpoint Swagger | Dữ liệu và mục đích |
+| --- | --- | --- |
+| [`phase2_universal_csv_test.csv`](../backend/test_data/phase2_universal_csv_test.csv) | `POST /api/hardware/analyze` | CSV dấu `;`, 6 dòng sensor CPU/GPU/memory/fan và metadata host. Dùng để kiểm tra profiling, semantic mapping, đơn vị và evidence. |
+| [`m14_multifile_events.csv`](../backend/test_data/m14_multifile_events.csv) | `POST /api/hardware/analyze` hoặc `POST /api/hardware/analyze-multiple` | 5 event; có `event_id` lặp, `device_id` thiếu và timestamp sai định dạng có chủ đích. Dùng để xem quality findings và giữ nguyên bằng chứng dữ liệu lỗi. |
+| [`material_intelligence_test.csv`](../backend/test_data/material_intelligence_test.csv) | `POST /api/material-intelligence/analyze` | 15 dòng, 3 vật liệu/nhà cung cấp/sản phẩm, 15 lô và nhiều đơn vị. File dùng dấu `;`; giữ `include_ai=false` để kết quả deterministic. |
+| [`predictive_intelligence_test.csv`](../backend/test_data/predictive_intelligence_test.csv) | `POST /api/predictive-intelligence/analyze` | 90 dòng trong 45 ngày, 2 line/machine, có trạng thái lỗi và breakdown. Thử `horizon=7`; đơn vị trong fixture là phút và unit. |
+| [`quality_intelligence_test.csv`](../backend/test_data/quality_intelligence_test.csv) | `POST /api/quality/analyze` | 40 dòng/20 subgroup đo lường; 32 ô `Defect_Type` trống là missingness có chủ đích. Giữ `include_ai=false`. |
+| [`root_cause_intelligence_test.csv`](../backend/test_data/root_cause_intelligence_test.csv) | `POST /api/root-cause/analyze` | 40 quan sát có product, line, shift, machine, process, operator, material và lot; dùng một file và đặt problem statement. Giữ `include_ai=false`; correlation chỉ là association, không chứng minh nguyên nhân. |
+
+### Thao tác upload file
+
+1. Mở `http://127.0.0.1:8000/docs`, đăng nhập/authorize theo mục 1.
+2. Tìm endpoint ở bảng trên, bấm **Try it out**.
+3. Với endpoint hardware, dùng tài khoản `admin` hoặc `operator`. Chọn file ở
+   field `file`; không đổi sang JSON.
+4. Với endpoint cần thêm form field, điền như sau:
+
+| Endpoint | Giá trị gợi ý |
+| --- | --- |
+| `/api/hardware/analyze` | `custom_prompt` để trống ở lượt đầu. Lượt sau có thể nhập `Chỉ phân tích nhiệt độ GPU`. |
+| `/api/hardware/analyze-multiple` | Chọn `phase2_universal_csv_test.csv` và `m14_multifile_events.csv` trong field `files`; upload đúng hai file. Đây là hai định dạng/miền hardware khác nhau; kỳ vọng hệ thống giữ phân tích riêng và không tự join nếu không có khóa được xác minh. |
+| `/api/material-intelligence/analyze` | `include_ai=false`; không cần `column_mapping` với header fixture hiện tại. |
+| `/api/predictive-intelligence/analyze` | `horizon=7`, `source_timezone=UTC`, `downtime_unit=minutes`, `production_unit=unit`. |
+| `/api/quality/analyze` | `include_ai=false`; để trống `column_mapping` ở lượt đầu để thử auto-mapping. |
+| `/api/root-cause/analyze` | `problem_statement=Why is defect rate elevated?`, `include_ai=false`; upload fixture tại field `file`. |
+
+### Ví dụ nhập liệu theo từng fixture
+
+Các đoạn CSV dưới đây chỉ minh họa dữ liệu trong file. Để giữ đúng encoding,
+dấu phân cách và toàn bộ số dòng của test, hãy chọn **file đầy đủ** ở nút
+**Choose File** trong Swagger; chỉ dùng đoạn trích nếu muốn tự tạo file nhỏ.
+Ví dụ đường dẫn local là
+`D:\AIpicture\backend\test_data\phase2_universal_csv_test.csv`; không nhập
+đường dẫn này vào ô upload.
+
+#### 1. `phase2_universal_csv_test.csv` — Hardware analysis
+
+Trong `POST /api/hardware/analyze`:
+
+```text
+file (Choose File): backend/test_data/phase2_universal_csv_test.csv
+custom_prompt: (để trống)
+```
+
+Đầu file có metadata và header phân cách bằng dấu `;`:
+
+```csv
+# HWiNFO-like hardware export
+# Host=LAB-WS-01;Collected=2026-11-30T10:00:00
+Sensor;Value;Unit;Device
+CPU Package Temperature;87;deg C;Intel Core i7-13700K
+CPU Core Voltage;1.31;V;Intel Core i7-13700K
+GPU Temperature;73;C;NVIDIA RTX 4070
+GPU Memory Used;8.4;GiB;NVIDIA RTX 4070
+Memory Clock;2800;MHz;DDR5
+Fan Speed;1450;RPM;CPU Fan
+```
+
+Kỳ vọng: 6 dòng sensor; raw value, đơn vị, device và nguồn vẫn có thể truy
+vết trong kết quả profiling/telemetry.
+
+#### 2. `m14_multifile_events.csv` — Event telemetry và multi-file
+
+Trong `POST /api/hardware/analyze` chọn file này một mình để xem profiling;
+hoặc trong `POST /api/hardware/analyze-multiple`, thêm **cả file này và**
+`phase2_universal_csv_test.csv` vào field `files`.
+
+```text
+file (Choose File): backend/test_data/m14_multifile_events.csv
+custom_prompt: (để trống nếu endpoint hiển thị field này)
+```
+
+Một số dòng có chủ ý chứa bất thường:
+
+```csv
+event_id,device_id,event_timestamp,event_type,metric_name,metric_value,metric_unit,severity
+EVT-010,HW-001,2026-11-10T10:00:00Z,measurement,cpu_temperature,78,Cel,medium
+EVT-012,HW-002,2026-11-10T10:02:00Z,maintenance_note,note_code,CABLE_CHECK,,low
+EVT-012,HW-002,2026-11-10T10:03:00Z,maintenance_note,note_code,CABLE_CHECK_DUPLICATE,,low
+EVT-014,,2026-11-10T10:04:00Z,unassigned_event,fan_speed_rpm,1300,RPM,unknown
+EVT-015,HW-003,NOT_A_TIMESTAMP,timestamp_error,gpu_temperature,85,Cel,high
+```
+
+Kỳ vọng: duplicate `event_id`, thiếu `device_id` và timestamp sai được giữ
+thành evidence/finding; không coi `CABLE_CHECK` là số đo. Khi thử multi-file,
+hệ thống phân tích từng file riêng và không tự join hay nối dòng. Ở endpoint
+multi-file, chọn cả fixture này và
+`backend/test_data/phase2_universal_csv_test.csv` trong field `files`.
+
+#### 3. `material_intelligence_test.csv` — Material intelligence
+
+Trong `POST /api/material-intelligence/analyze`:
+
+```text
+file (Choose File): backend/test_data/material_intelligence_test.csv
+include_ai: false
+column_mapping: (để trống)
+```
+
+Ví dụ header và 2 dòng đầu (delimiter là dấu `;`):
+
+```csv
+Date;Product;Production;Material;Material Type;Material Lot;Supplier;Process;Material Unit;Planned Consumption;Actual Consumption;Material Stock;Material Loss;Scrap Material;Material Unit Cost;Material Cost;Currency;Defects;Inspected Quantity;Defective Units
+2026-01-05;Product A;1000;Steel;Metal;ST-001;Supplier Alpha;Cutting;kg;120;130;500;8;5;2.5;325;USD;8;1000;8
+2026-01-12;Product A;1100;Steel;Metal;ST-002;Supplier Alpha;Cutting;kg;132;140;480;10;6;2.5;350;USD;12;1100;12
+```
+
+Kỳ vọng: đủ 15 lô và 3 vật liệu/nhà cung cấp/sản phẩm. Một số vật liệu dùng
+đơn vị khác nhau; tổng tiêu thụ không được cộng chéo đơn vị.
+
+#### 4. `predictive_intelligence_test.csv` — Predictive intelligence
+
+Trong `POST /api/predictive-intelligence/analyze`:
+
+```text
+file (Choose File): backend/test_data/predictive_intelligence_test.csv
+horizon: 7
+source_timezone: UTC
+downtime_unit: minutes
+production_unit: unit
+```
+
+Ví dụ hai dòng đầu; CSV có quote và delimiter dấu `;`:
+
+```csv
+"Date";"Product";"Production";"Planned_Production";"Line";"Shift";"Machine";"Machine_Status";"Downtime_Type";"Downtime_Planned";"Downtime";"Available_Time";"Operating_Time";"Defects";"Inspected_Quantity";"Defective_Units";"Material";"Material_Type";"Material_Lot";"Material_Unit";"Actual_Consumption";"Planned_Consumption";"Material_Stock";"Process"
+"2026-01-01";"Product-A";"492";"500";"LINE-01";"Day";"M-01";"Running";"Routine";"Yes";"12";"480";"468";"4";"492";"4";"Steel";"Metal";"ST-001";"kg";"3";"2.85";"187";"Cutting"
+"2026-01-01";"Product-A";"468";"500";"LINE-02";"Day";"M-02";"Running";"Routine";"Yes";"12";"480";"468";"4";"468";"4";"Plastic";"Polymer";"PL-001";"kg";"2.1";"1.995";"148";"Molding"
+```
+
+Kỳ vọng với **file đầy đủ**: 90 dòng trên 45 ngày; forecast tối đa 7 ngày
+theo horizon. Kết quả là baseline thống kê, không phải lời khẳng định sự cố sẽ
+xảy ra.
+
+#### 5. `quality_intelligence_test.csv` — Quality analysis
+
+Trong `POST /api/quality/analyze`:
+
+```text
+file (Choose File): backend/test_data/quality_intelligence_test.csv
+include_ai: false
+column_mapping: (để trống)
+```
+
+Ví dụ hai phép đo thuộc cùng subgroup; ô `Defect_Type` trống là null có chủ
+đích, không thay bằng `0`:
+
+```csv
+"Date","Product","Line","Shift","Process","Inspected_Quantity","Defective_Units","Defects","Defect_Type","First_Pass_Inspected","First_Pass_Passed","Reworked_Units","Scrapped_Units","Subgroup_ID","Measurement_Characteristic","Measurement_Value","Lower_Spec_Limit","Upper_Spec_Limit"
+"2026-10-01","Product-A","Line-01","Morning","Assembly","50","1","1","Surface Scratch","50","49","1","0","SG001","Diameter","9.98","9.5","10.5"
+"2026-10-01","Product-A","Line-01","Morning","Assembly","50","0","0","","50","50","0","0","SG001","Diameter","10.02","9.5","10.5"
+```
+
+Kỳ vọng: 40 dòng/20 subgroup; tổng mẫu số, defect rate, subgroup chart phải
+dựa trên dữ liệu có sẵn; không tự điền defect type thiếu.
+
+#### 6. `root_cause_intelligence_test.csv` — Root cause analysis
+
+Trong `POST /api/root-cause/analyze`:
+
+```text
+file (Choose File): backend/test_data/root_cause_intelligence_test.csv
+problem_statement: Why is defect rate elevated?
+include_ai: false
+group_dimensions: (để trống để dùng mặc định)
+```
+
+Ví dụ dữ liệu giữ các chiều product, line, machine, process, operator và lot:
+
+```csv
+"Date","Product","Production","Planned Production","Defects","Inspected Quantity","Defective Units","Downtime","Cycle Time","Waiting Time","Line","Shift","Machine","Process","Operator","Material","Material Lot","Defect Type"
+"2026-10-01","Product-A","99","110","1","100","1","9","27","3","L-01","Day","M-01","Cutting","OP-01","MAT-A","LOT-01","Surface"
+"2026-10-02","Product-A","98","110","1","100","1","13","29","4","L-01","Night","M-01","Cutting","OP-01","MAT-A","LOT-02","Surface"
+```
+
+Kỳ vọng: phân tích associations có evidence và ghi rõ giới hạn; không xem
+tương quan hoặc xếp hạng yếu tố là quan hệ nhân quả đã được chứng minh.
+
+#### 7. Dùng một event làm JSON cho Hardware Telemetry API
+
+`m14_multifile_events.csv` không upload trực tiếp vào endpoint records. Có thể
+dùng dòng `EVT-010` làm nguồn nhập thử: tạo dataset theo ví dụ mục 3, rồi
+gọi `POST /api/hardware/telemetry/datasets/{dataset_id}/records` với body:
+
+```json
+{
+  "records": [
+    {
+      "device_id": "HW-001",
+      "metric": "cpu_temperature",
+      "value": 78,
+      "unit": "Cel",
+      "observed_at": "2026-11-10T10:00:00Z",
+      "source": "m14_multifile_events.csv",
+      "quality_status": "valid",
+      "metadata": {
+        "event_id": "EVT-010",
+        "severity": "medium"
+      }
+    }
+  ]
+}
+```
+
+Ở API này `event_id` nằm trong metadata; khóa duplicate là bộ
+`device_id`/`metric`/`observed_at`, không phải `event_id` riêng lẻ.
+
+#### 8. Dùng case trong `analysis_routing_ground_truth.json`
+
+JSON này là ground truth, không upload trực tiếp. Để thử case CPU đầu tiên,
+tạo file CSV `cpu_inventory.csv` với nội dung:
+
+```csv
+Device ID,CPU Model,CPU Cores,CPU Threads
+HW-01,Intel Xeon W5-2455X,12,24
+```
+
+Upload file vừa tạo vào `POST /api/hardware/analyze`, để `custom_prompt` trống.
+Kỳ vọng `analysis_routing.selected_analyzer_ids` có `cpu`. Muốn thử prompt chỉ
+định GPU, tạo CSV có `Device ID,GPU Model,GPU Temperature C` và một dòng giá
+trị GPU, rồi nhập `Only analyze GPU temperature`; kỳ vọng route GPU và thermal
+nếu các prerequisite trong file được đáp ứng.
+
+Sau khi chạy, đọc đúng response thay vì chỉ dựa vào HTTP status. Với hardware,
+kiểm tra `file_profile`, `analysis_routing`, `hardware_profile`,
+`recognized_sensors`, `telemetry`, `evidence` và `analysis_contract`.
+Với production/quality/predictive/root-cause, kiểm tra `data_quality`,
+`analysis_history_id`, các KPI và trạng thái `insufficient_data` nếu dữ liệu
+không đáp ứng prerequisite. Không diễn giải `insufficient_data` thành lỗi
+server.
+
+### Fixture nào không upload trực tiếp
+
+- [`hardware_intelligence_benchmark.json`](../backend/test_data/hardware_intelligence_benchmark.json)
+  là bộ ground truth cho test tự động; upload file này không chạy benchmark.
+  Hãy upload CSV sensor tương ứng ở trên. Ví dụ trong case đầu, sensor
+  `CPU Package Temperature` có `value_raw=87`, `unit_raw=deg C` và
+  `canonical_metric=cpu.temperature`; dùng các giá trị này để đối chiếu
+  response của `/api/hardware/analyze`.
+- [`hardware_qa_report.json`](../backend/test_data/hardware_qa_report.json)
+  là kết quả evaluator đã tạo, không phải dữ liệu đầu vào. Sau khi chạy test
+  tự động, các trường `case_count`, `passed_case_count`,
+  `failed_case_ids` cho biết kết quả; `target_status=not_certified` có nghĩa
+  số case regression nhỏ chưa đủ để chứng nhận độ chính xác. Chạy
+  `cd D:\AIpicture\backend; .\venv\Scripts\python.exe -m scripts.run_hardware_qa`
+  để tạo lại report.
+- [`analysis_routing_ground_truth.json`](../knowledge_base/evaluations/analysis_routing_ground_truth.json)
+  chứa các case inline để test router; không phải fixture upload.
+- Workbook đa sheet M14 trong một số test được tạo trong bộ nhớ khi pytest
+  chạy, không có file XLSX tương ứng trong `backend/test_data/`. Để kiểm tra
+  workbook qua Swagger, dùng một workbook test riêng đã được kiểm duyệt; không
+  nhầm file ground truth JSON với workbook.
+- `m14_multifile_events.csv` có thể upload vào `/api/hardware/analyze` hoặc
+  `/api/hardware/analyze-multiple`, nhưng không phải schema ingest trực tiếp
+  của `/api/hardware/telemetry/datasets/{dataset_id}/records`. Telemetry API
+  nhận JSON `{"records":[...]}`; hãy dùng ví dụ ingest ở mục 3, không upload
+  CSV này vào endpoint JSON.
+
+## 9. Kiểm tra response và lỗi
 
 - `200`/`201`: đọc response, copy ID trả về cho bước tiếp theo.
 - `401`: chưa authorize hoặc token hết hạn.

@@ -1,4 +1,5 @@
 import random
+from pathlib import Path
 from unittest.mock import patch
 
 import pandas as pd
@@ -186,6 +187,31 @@ def test_p_c_u_charts_and_iqr_detect_a_known_quality_spike():
         for item in result["quality_anomalies"]
     )
     assert result["quality_anomalies"]
+
+
+def test_quality_fixture_preserves_subgroups_and_explicit_missing_categories():
+    fixture_path = (
+        Path(__file__).resolve().parents[1]
+        / "test_data"
+        / "quality_intelligence_test.csv"
+    )
+    frame = pd.read_csv(fixture_path)
+
+    assert len(frame) == 40
+    assert frame["Subgroup_ID"].nunique() == 20
+    assert frame["Date"].nunique() == 20
+    assert frame["Defect_Type"].notna().sum() == 8
+    assert frame["Defect_Type"].isna().sum() == 32
+    assert (frame["Measurement_Value"] >= frame["Lower_Spec_Limit"]).all()
+    assert (frame["Measurement_Value"] <= frame["Upper_Spec_Limit"]).all()
+
+    result = analyze_quality_intelligence(frame, include_ai=False)
+
+    assert result["kpi_results"]["total_inspected"]["value"] == 2000
+    assert result["kpi_results"]["total_defects"]["value"] == 8
+    assert result["kpi_results"]["defect_rate"]["value"] == 0.4
+    assert result["kpi_results"]["rty"]["value"] is None
+    assert len(result["spc"]["charts"]["p"][0]["points"]) == 20
 
 
 def test_count_charts_aggregate_rows_within_each_subgroup():

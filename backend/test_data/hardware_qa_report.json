@@ -1,9 +1,9 @@
 {
   "suite_id": "hardwareai-intelligence-acceptance",
-  "suite_version": "1.0.0",
+  "suite_version": "1.1.0",
   "evaluation_status": "baseline_regression_only",
   "target_status": "not_certified",
-  "generated_at": "2026-12-02T15:12:59.405355+00:00",
+  "generated_at": "2026-12-07T14:31:05.104071+00:00",
   "case_count": 1,
   "passed_case_count": 1,
   "failed_case_ids": [],
@@ -629,6 +629,67 @@
       "certification_status": "not_measured",
       "by_group": {}
     }
+  },
+  "classification_evaluation": {
+    "cases": [
+      {
+        "case_id": "sas-explicit-identity-positive",
+        "task": "hardware_standard_sas_detection",
+        "expected": true,
+        "predicted": true,
+        "target_id": "SAS",
+        "detected_ids": [
+          "SAS",
+          "SCSI"
+        ],
+        "group": "explicit_sas_evidence"
+      },
+      {
+        "case_id": "sas-generic-storage-fields-negative",
+        "task": "hardware_standard_sas_detection",
+        "expected": false,
+        "predicted": false,
+        "target_id": "SAS",
+        "detected_ids": [
+          "SATA",
+          "NVME"
+        ],
+        "group": "generic_storage_fields"
+      }
+    ],
+    "by_task": {
+      "hardware_standard_sas_detection": {
+        "sample_count": 2,
+        "confusion_matrix": {
+          "true_positive": 1,
+          "false_positive": 0,
+          "true_negative": 1,
+          "false_negative": 0
+        },
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1_score": 1.0,
+        "false_positive_rate": 0.0,
+        "false_negative_rate": 0.0,
+        "certification_status": "baseline_not_certified"
+      }
+    },
+    "overall": {
+      "sample_count": 2,
+      "confusion_matrix": {
+        "true_positive": 1,
+        "false_positive": 0,
+        "true_negative": 1,
+        "false_negative": 0
+      },
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1_score": 1.0,
+      "false_positive_rate": 0.0,
+      "false_negative_rate": 0.0,
+      "certification_status": "baseline_not_certified"
+    },
+    "policy": "Metrics are calculated only from labeled cases in this suite. A small regression suite is not a statistical accuracy certification."
   },
   "cases": [
     {

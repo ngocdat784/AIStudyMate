@@ -1,3 +1,4 @@
+from pathlib import Path
 from unittest.mock import patch
 
 import pandas as pd
@@ -73,6 +74,45 @@ def test_normalization_converts_material_units_and_unit_price():
     assert first.scrap_material_quantity == 50
     assert first.material_lot == "LOT-A"
     assert first.material_currency == "USD"
+
+
+def test_material_fixture_preserves_lot_supplier_and_unit_boundaries():
+    fixture_path = (
+        Path(__file__).resolve().parents[1]
+        / "test_data"
+        / "material_intelligence_test.csv"
+    )
+    frame = pd.read_csv(fixture_path, sep=";")
+
+    assert len(frame) == 15
+    assert frame["Material Lot"].nunique() == 15
+    assert frame["Material"].nunique() == 3
+    assert frame["Supplier"].nunique() == 3
+    assert set(frame["Material Unit"]) == {"kg", "pcs"}
+    assert frame["Currency"].nunique() == 1
+    assert frame.isna().sum().sum() == 0
+
+    result = analyze_material_intelligence(frame, include_ai=False)
+
+    assert result["data_structure"]["material_count"] == 3
+    assert result["data_structure"]["material_lot_count"] == 15
+    assert result["data_structure"]["supplier_count"] == 3
+    assert result["kpi_results"]["actual_consumption"]["value"] is None
+    assert result["kpi_results"]["actual_consumption"]["unit"] == (
+        "mixed_or_unknown_unit"
+    )
+    material_by_name = {
+        item["material"]: item
+        for item in result["material_performance"]
+    }
+    assert material_by_name["Steel"]["unit"] == "g"
+    assert material_by_name["Plastic"]["unit"] == "g"
+    assert material_by_name["Electronic Component"]["unit"] == "piece"
+    assert all(
+        item["material_cost"] is not None
+        and item["currency"] == "USD"
+        for item in material_by_name.values()
+    )
 
 
 def test_material_consumption_yield_cost_traceability_and_supplier_quality():

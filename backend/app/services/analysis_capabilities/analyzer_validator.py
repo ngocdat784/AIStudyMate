@@ -67,6 +67,7 @@ def assess_analyzer(
     matched_data_types = (
         not contract.data_types
         or bool(data_types & set(contract.data_types))
+        or bool(present_fields)
     )
     relevant_data = domain_present or bool(present_fields)
 

@@ -1,6 +1,6 @@
 {
   "suite_id": "analysis-routing-ground-truth",
-  "suite_version": "1.0.0",
+  "suite_version": "1.1.0",
   "certification_note": "Small regression corpus for routing behavior; not a statistical accuracy certification.",
   "cases": [
     {
@@ -29,6 +29,48 @@
       "content": "Device ID,CPU Model,CPU Cores,CPU Threads\nHW-02,AMD EPYC 9334,32,64\n",
       "custom_prompt": "Analyze CPU only, not GPU",
       "expected_selected_analyzer_ids": ["cpu"]
+    },
+    {
+      "case_id": "storage-health-does-not-activate-firmware",
+      "filename": "storage_health.csv",
+      "content": "Device ID,Drive Model,Capacity GB,Temperature C,Power On Hours,Health Status\nHW-01,NVMe SSD,2000,42,1200,Warning\n",
+      "expected_selected_analyzer_ids": ["diagnostic", "storage", "thermal"]
+    },
+    {
+      "case_id": "system-memory-inventory",
+      "filename": "memory_inventory.csv",
+      "content": "Device ID,System RAM GB,Memory Type,Memory Speed MT/s\nHW-01,64,DDR5,5600\n",
+      "expected_selected_analyzer_ids": ["memory"]
+    },
+    {
+      "case_id": "hardware-event-telemetry",
+      "filename": "hardware_events.csv",
+      "content": "event_id,event_timestamp,device_id,event_type,metric_name,metric_value,metric_unit,severity\nEVT-001,2026-12-01T10:00:00+07:00,HW-01,telemetry,cpu_temperature,82,C,warning\nEVT-002,2026-12-01T10:01:00+07:00,HW-01,telemetry,fan_speed,2200,RPM,info\n",
+      "expected_selected_analyzer_ids": ["cpu", "thermal"]
+    },
+    {
+      "case_id": "mixed-cpu-gpu-inventory",
+      "filename": "mixed_inventory.csv",
+      "content": "Device ID,CPU Model,CPU Cores,GPU Model,GPU VRAM GB\nHW-01,Intel Xeon,16,NVIDIA RTX 4000,20\n",
+      "expected_selected_analyzer_ids": ["cpu", "gpu"]
+    },
+    {
+      "case_id": "production-count-routes-to-production",
+      "filename": "production_daily.csv",
+      "content": "production_date,production_count,production_line\n2026-12-01,100,Line A\n",
+      "expected_selected_analyzer_ids": ["production"]
+    },
+    {
+      "case_id": "inspection-count-routes-to-quality",
+      "filename": "quality_inspection.csv",
+      "content": "inspection_date,defect_count,defect_type,severity\n2026-12-01,2,scratch,minor\n",
+      "expected_selected_analyzer_ids": ["quality"]
+    },
+    {
+      "case_id": "generic-production-does-not-trigger-hardware",
+      "filename": "generic_production.csv",
+      "content": "Date,Product,Production,Defects\n2026-12-01,Laptop,100,2\n",
+      "expected_selected_analyzer_ids": []
     }
   ]
 }

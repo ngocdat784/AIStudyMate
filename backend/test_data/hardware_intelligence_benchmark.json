@@ -1,6 +1,6 @@
 {
   "suite_id": "hardwareai-intelligence-acceptance",
-  "suite_version": "1.0.0",
+  "suite_version": "1.1.0",
   "evaluation_status": "baseline_regression_only",
   "target_status": "not_certified",
   "targets_are_proposed_goals": true,
@@ -71,8 +71,8 @@
             "device": "Intel Core i7-13700K",
             "sensor_id": "cpu_package_temperature",
             "category": "cpu_processor",
-            "canonical_metric": "temperature",
-            "canonical_attribute": "attributes.power_thermal.temperature",
+            "canonical_metric": "cpu.temperature",
+            "canonical_attribute": "attributes.cpu_temperature",
             "unit_raw": "deg C",
             "unit_normalized": "Cel"
           },
@@ -93,8 +93,8 @@
             "device": "NVIDIA RTX 4070",
             "sensor_id": "gpu_temperature",
             "category": "power_thermal",
-            "canonical_metric": "temperature",
-            "canonical_attribute": "attributes.power_thermal.temperature",
+            "canonical_metric": "gpu.temperature",
+            "canonical_attribute": "attributes.gpu_temperature",
             "unit_raw": "C",
             "unit_normalized": "Cel"
           },

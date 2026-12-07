@@ -32,7 +32,7 @@ def test_hardware_benchmark_tracks_proposed_targets_without_certifying_them():
     assert suite["evaluation_status"] == "baseline_regression_only"
     assert suite["target_status"] == "not_certified"
     assert suite["targets_are_proposed_goals"] is True
-    assert len(suite["cases"]) == 1
+    assert len(suite["cases"]) >= 1
     assert len(suite["coverage_matrix"]) == 12
     assert len(suite["coverage_gaps"]) >= 10
     assert len(dataframe) == expected["row_count"]

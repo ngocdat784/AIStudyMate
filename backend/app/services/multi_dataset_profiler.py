@@ -53,6 +53,8 @@ def _normalize_header(value: Any) -> str:
 def _is_missing(value: Any) -> bool:
     if value is None:
         return True
+    if isinstance(value, str):
+        return not value.strip()
     try:
         return bool(pd.isna(value))
     except (TypeError, ValueError):
@@ -120,13 +122,17 @@ def _is_temporal_column(column: Any) -> bool:
 
 
 def _distinct_count(series: pd.Series) -> int:
+    populated = [
+        value
+        for value in series.tolist()
+        if not _is_missing(value)
+    ]
     try:
-        return int(series.nunique(dropna=True))
+        return int(pd.Series(populated).nunique(dropna=True))
     except TypeError:
         return len({
             repr(value)
-            for value in series.tolist()
-            if not _is_missing(value)
+            for value in populated
         })
 
 
@@ -161,6 +167,7 @@ def _temporal_summary(dataframe: pd.DataFrame) -> dict[str, Any]:
         try:
             values = pd.to_datetime(
                 dataframe.iloc[:, column_index],
+                format="mixed",
                 errors="coerce",
                 utc=True,
             )
@@ -244,11 +251,13 @@ def _temporal_summary(dataframe: pd.DataFrame) -> dict[str, Any]:
             try:
                 observed = pd.to_datetime(
                     dataframe.iloc[:, observed_column[1]],
+                    format="mixed",
                     errors="coerce",
                     utc=True,
                 )
                 ingested = pd.to_datetime(
                     dataframe.iloc[:, ingested_column[1]],
+                    format="mixed",
                     errors="coerce",
                     utc=True,
                 )
@@ -578,9 +587,13 @@ def _profile_table(
             "distinct_count": distinct_count,
         })
 
-    normalized_header_text = " ".join(
-        _normalize_header(column).replace("_", " ")
+    normalized_headers = [
+        _normalize_header(column)
         for column in dataframe.columns
+    ]
+    normalized_header_text = " ".join(
+        header.replace("_", " ")
+        for header in normalized_headers
     )
     metric_name_column = _unique_column(dataframe, "metric_name")
     metric_values = (
@@ -607,26 +620,72 @@ def _profile_table(
         domains = []
         if _HARDWARE_DOMAIN.search(evidence_text):
             domains.append("hardware")
-        if _MANUFACTURING_DOMAIN.search(evidence_text):
+        if (
+            _MANUFACTURING_DOMAIN.search(evidence_text)
+            or re.search(r"\bproduction\b", evidence_text)
+        ):
             domains.append("manufacturing")
         if re.search(r"\bproduction\b", evidence_text):
             domains.append("production")
-        if re.search(r"\b(inspection|quality|defect)\b", evidence_text):
+        if re.search(
+            r"\b(inspection|quality|defect type|defect count|severity)\b",
+            evidence_text,
+        ):
             domains.append("quality")
-        data_types = []
-        if _BENCHMARK_COLUMN.search(evidence_text):
-            data_types.append("benchmark")
-        if re.search(r"\bproduction\b", evidence_text):
-            data_types.append("production")
-        if re.search(r"\b(event_id|event_type)\b", normalized_header_text):
-            data_types.append("event")
+        has_cpu_evidence = bool(
+            re.search(r"\b(cpu|processor)\b", evidence_text)
+            or (
+                "cpu benchmark" in normalized_sheet_name
+                and {"device_id", "benchmark_id", "benchmark_score"}
+                <= set(normalized_headers)
+            )
+        )
+        has_gpu_evidence = bool(
+            re.search(r"\b(gpu|graphics)\b", evidence_text)
+        )
+        has_storage_evidence = bool(
+            re.search(r"\b(storage|nvme|ssd|smart)\b", evidence_text)
+        )
+        has_thermal_evidence = bool(
+            re.search(r"\b(thermal|temperature|temp|fan|rpm)\b", evidence_text)
+        )
+        has_benchmark_evidence = bool(
+            _BENCHMARK_COLUMN.search(evidence_text)
+            and (
+                has_cpu_evidence
+                or "benchmark_id" in normalized_headers
+            )
+        )
+        has_event_evidence = bool(
+            {"event_id", "event_type"} & set(normalized_headers)
+        )
+        has_measurement_evidence = bool(
+            _MEASUREMENT_COLUMN.search(evidence_text)
+        )
         has_temporal_column = any(
             _is_temporal_column(column)
             for column in dataframe.columns
         )
-        has_measurement_column = bool(
-            _MEASUREMENT_COLUMN.search(evidence_text)
-        )
+        if has_cpu_evidence:
+            domains.append("cpu")
+        if has_gpu_evidence:
+            domains.append("gpu")
+        if has_storage_evidence:
+            domains.append("storage")
+        if has_thermal_evidence:
+            domains.append("thermal")
+        if has_event_evidence or (
+            has_temporal_column and has_measurement_evidence
+        ):
+            domains.append("telemetry")
+        data_types = []
+        if has_benchmark_evidence:
+            data_types.append("benchmark")
+        if re.search(r"\bproduction\b", evidence_text):
+            data_types.append("production")
+        if has_event_evidence:
+            data_types.append("event")
+        has_measurement_column = has_measurement_evidence
         if has_temporal_column:
             data_types.append("snapshot")
             if has_measurement_column:
@@ -765,6 +824,32 @@ def profile_multiple_datasets(
         })
         if not data_types:
             data_types = ["static"]
+        candidate_keys = (
+            [
+                {
+                    "source_table": table["source_table"],
+                    "source_sheet": table["source_sheet"],
+                    "source_column": key["source_column"],
+                    "distinct_count": key["distinct_count"],
+                    "duplicate_count": key["duplicate_count"],
+                    "missing_count": key["missing_count"],
+                    "unique_ratio": round(key["unique_ratio"], 6),
+                }
+                for table in tables
+                for key in table["_key_columns"]
+            ]
+            if is_workbook
+            else [
+                {
+                    "source_column": key["source_column"],
+                    "distinct_count": key["distinct_count"],
+                    "duplicate_count": key["duplicate_count"],
+                    "missing_count": key["missing_count"],
+                    "unique_ratio": round(key["unique_ratio"], 6),
+                }
+                for key in key_columns
+            ]
+        )
         datasets.append({
             "dataset_id": f"DATASET-{index:03d}",
             "filename": filename,
@@ -775,16 +860,7 @@ def profile_multiple_datasets(
             "domains": domains,
             "data_types": data_types,
             "columns": columns,
-            "candidate_key_columns": [
-                {
-                    "source_column": key["source_column"],
-                    "distinct_count": key["distinct_count"],
-                    "duplicate_count": key["duplicate_count"],
-                    "missing_count": key["missing_count"],
-                    "unique_ratio": round(key["unique_ratio"], 6),
-                }
-                for key in key_columns
-            ],
+            "candidate_key_columns": candidate_keys,
             "temporal": _temporal_summary(visible_dataframe),
             "tables": [
                 {
