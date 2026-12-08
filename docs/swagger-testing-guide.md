@@ -120,6 +120,11 @@ bởi `/api/hardware/trends`. Trước khi chạy, cập nhật schema:
 4. `GET /api/hardware/telemetry/datasets` và
    `GET /api/hardware/telemetry/datasets/{dataset_id}`: liệt kê/đọc metadata
    dataset thuộc tài khoản hiện tại; admin có thể xem mọi dataset.
+5. `GET /api/hardware/telemetry/datasets/{dataset_id}/records`: đọc các record
+   đã ingest theo thứ tự `observed_at` tăng dần, phân trang với `page` (mặc
+   định `1`) và `page_size` (mặc định `20`, tối đa `100`). Người dùng chỉ xem
+   được record thuộc dataset của mình; dataset không tồn tại hoặc không thuộc
+   quyền trả về `404`.
 
 Tạo dataset:
 
@@ -167,6 +172,39 @@ Kết quả giữ `value`/`unit` gốc cùng giá trị/đơn vị chuẩn hóa 
 thống kê và được báo riêng. Trend chỉ mang tính mô tả, không tự sinh ngưỡng,
 chẩn đoán nguyên nhân hoặc forecast. Dùng endpoint `/api/hardware/trends`
 cho dataset sản lượng có `Date` và `Production` như trước.
+
+Đọc records trong Swagger: gọi `GET /api/hardware/telemetry/datasets/{dataset_id}/records`,
+điền `dataset_id` nhận được từ bước tạo dataset và có thể đặt `page=1`,
+`page_size=20`. Response trả về `items` gồm dữ liệu gốc, giá trị/đơn vị chuẩn
+hóa, metadata và thời điểm ingest, cùng `pagination` để điều hướng:
+
+```json
+{
+  "dataset_id": "d4a9e3f0-9c58-4fc6-a9df-3f2a5aefc5e1",
+  "dataset_type": "hardware_telemetry",
+  "items": [
+    {
+      "device_id": "HW-001",
+      "metric": "cpu_temperature",
+      "value": 86,
+      "unit": "F",
+      "normalized_value": 30,
+      "normalized_unit": "Cel",
+      "quality_status": "valid",
+      "observed_at": "2026-12-04T03:00:00+00:00"
+    }
+  ],
+  "pagination": {
+    "page": 1,
+    "page_size": 20,
+    "total": 2,
+    "total_pages": 1
+  }
+}
+```
+
+Mỗi phần tử `items` còn có `id`, `conversion_metadata`, `ingested_at`,
+`source` và `metadata`; response thực tế cũng có thể chứa thêm các trường này.
 
 Ví dụ `POST /api/hardware/telemetry/validate-schema`:
 

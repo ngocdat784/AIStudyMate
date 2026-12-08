@@ -290,6 +290,46 @@ def get_hardware_telemetry_dataset(
     return _dataset_json(dataset, record_count)
 
 
+@router.get("/{dataset_id}/records")
+def list_hardware_telemetry_records(
+    dataset_id: str,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    db: Session = Depends(get_db),
+    user: AlertUser = Depends(get_current_user),
+) -> dict[str, Any]:
+    dataset = _visible_dataset(db, dataset_id, user)
+    records_statement = (
+        select(HardwareTelemetryRecord)
+        .where(HardwareTelemetryRecord.dataset_id == dataset.id)
+        .order_by(
+            HardwareTelemetryRecord.observed_at,
+            HardwareTelemetryRecord.id,
+        )
+    )
+    total = db.scalar(
+        select(func.count())
+        .select_from(HardwareTelemetryRecord)
+        .where(HardwareTelemetryRecord.dataset_id == dataset.id)
+    ) or 0
+    records = db.scalars(
+        records_statement
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    ).all()
+    return {
+        "dataset_id": dataset.id,
+        "dataset_type": "hardware_telemetry",
+        "items": [_record_json(record) for record in records],
+        "pagination": {
+            "page": page,
+            "page_size": page_size,
+            "total": total,
+            "total_pages": (total + page_size - 1) // page_size,
+        },
+    }
+
+
 @router.post(
     "/{dataset_id}/records",
     status_code=status.HTTP_201_CREATED,

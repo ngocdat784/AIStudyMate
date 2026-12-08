@@ -308,6 +308,75 @@ def test_hardware_telemetry_listing_paginates_and_hides_other_users_datasets():
         clear_admin_auth_override()
 
 
+def test_hardware_telemetry_records_get_is_paginated_and_owner_scoped():
+    override_admin_auth()
+    try:
+        client = TestClient(app)
+        dataset = _create_dataset(client)
+        dataset_id = dataset["dataset_id"]
+        start = datetime(2026, 12, 4, 10, tzinfo=timezone.utc)
+        ingested = client.post(
+            f"/api/hardware/telemetry/datasets/{dataset_id}/records",
+            json={
+                "records": [
+                    _telemetry_record(
+                        observed_at=start,
+                        value=86,
+                        unit="F",
+                    ),
+                    _telemetry_record(
+                        observed_at=start + timedelta(minutes=1),
+                        value=30,
+                        unit="C",
+                    ),
+                ]
+            },
+        )
+        assert ingested.status_code == 201, ingested.text
+
+        first_page = client.get(
+            f"/api/hardware/telemetry/datasets/{dataset_id}/records",
+            params={"page": 1, "page_size": 1},
+        )
+        assert first_page.status_code == 200, first_page.text
+        first_body = first_page.json()
+        assert first_body["dataset_id"] == dataset_id
+        assert first_body["dataset_type"] == "hardware_telemetry"
+        assert first_body["pagination"] == {
+            "page": 1,
+            "page_size": 1,
+            "total": 2,
+            "total_pages": 2,
+        }
+        assert len(first_body["items"]) == 1
+        assert first_body["items"][0]["value"] == 86
+        assert first_body["items"][0]["unit"] == "F"
+        assert first_body["items"][0]["normalized_unit"] == "Cel"
+
+        second_page = client.get(
+            f"/api/hardware/telemetry/datasets/{dataset_id}/records",
+            params={"page": 2, "page_size": 1},
+        )
+        assert second_page.status_code == 200, second_page.text
+        assert second_page.json()["items"][0]["value"] == 30
+
+        app.dependency_overrides[get_current_user] = lambda: AlertUser(
+            id=2,
+            email="telemetry-operator@example.test",
+            display_name="Telemetry Operator",
+            password_hash="test-only",
+            role="operator",
+            is_active=True,
+            account_status="active",
+        )
+        hidden = client.get(
+            f"/api/hardware/telemetry/datasets/{dataset_id}/records"
+        )
+        assert hidden.status_code == 404
+    finally:
+        clear_admin_auth_override()
+
+
 def test_hardware_telemetry_rejects_timezone_naive_observation():
     override_admin_auth()
     try:
