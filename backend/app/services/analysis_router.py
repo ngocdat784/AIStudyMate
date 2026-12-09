@@ -51,6 +51,30 @@ def requested_analyzers(prompt: str | None) -> set[str]:
     return requested
 
 
+def _decision_explanation(decision: dict[str, Any]) -> str:
+    if decision["status"] == "selected":
+        matched = ", ".join(decision.get("matched_fields", []))
+        return (
+            f"Được chọn vì dữ liệu khớp các trường: {matched}."
+            if matched
+            else "Được chọn vì dữ liệu đáp ứng các điều kiện của analyzer."
+        )
+    if decision["reason"] == "not_requested_by_custom_prompt":
+        return "Không chọn vì yêu cầu phân tích hiện tại không đề cập analyzer này."
+    missing = decision.get("missing_fields", [])
+    missing_units = decision.get("missing_units", [])
+    if missing or missing_units:
+        details = []
+        if missing:
+            details.append(f"thiếu trường {', '.join(missing)}")
+        if missing_units:
+            details.append(f"thiếu đơn vị {', '.join(missing_units)}")
+        return f"Chưa đủ dữ liệu: {'; '.join(details)}."
+    if decision["reason"] == "no_supported_fields_present":
+        return "Không chọn vì chưa nhận diện trường dữ liệu được analyzer hỗ trợ."
+    return "Không chọn vì dữ liệu hiện có chưa phù hợp với analyzer."
+
+
 def route_analysis(
     profile: dict[str, Any],
     *,
@@ -71,6 +95,7 @@ def route_analysis(
         elif requested and not explicitly_requested:
             decision["status"] = "not_applicable"
             decision["reason"] = "not_requested_by_custom_prompt"
+        decision["explanation"] = _decision_explanation(decision)
         decisions.append(decision)
     return {
         "status": (

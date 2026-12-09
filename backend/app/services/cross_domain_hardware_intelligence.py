@@ -1637,10 +1637,42 @@ def _cross_domain_reasoning(
             "causal_claim": False,
         })
 
+    specific_temperature_rows = {
+        (
+            item.get("source_id"),
+            item.get("source_sheet"),
+            item.get("source_row"),
+            item.get("source_column"),
+        )
+        for item in evidence
+        if item.get("source_row") is not None
+        and item.get("attribute") in {
+            "cpu_temperature",
+            "cpu.package_temperature",
+            "gpu_temperature",
+            "gpu.hotspot_temperature",
+            "memory_temperature",
+            "storage_temperature",
+            "vram_temperature",
+            "vrm_temperature",
+            "ambient_temperature",
+        }
+    }
     conflicts: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
     for item in evidence:
         scope = item.get("system_scope")
         attribute = item.get("attribute")
+        source_row_key = (
+            item.get("source_id"),
+            item.get("source_sheet"),
+            item.get("source_row"),
+            item.get("source_column"),
+        )
+        if (
+            attribute == "power_thermal.temperature"
+            and source_row_key in specific_temperature_rows
+        ):
+            continue
         if scope and attribute and not item.get("timestamp_utc"):
             conflicts[(str(scope), str(attribute))].append(item)
     contradictions = []

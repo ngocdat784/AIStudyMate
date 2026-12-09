@@ -18,6 +18,7 @@ from app.services.intelligence_orchestrator import (
     orchestrate_manufacturing_analysis,
 )
 from app.services.machine_intelligence_service import analyze_machine_intelligence
+from app.services.quality_intelligence_service import analyze_quality_intelligence
 from app.services import hardware_service
 
 
@@ -140,6 +141,86 @@ def test_analytics_calculates_weighted_defect_rate_and_links_evidence():
     assert defect_rate["evidence_id"] in {
         item["id"] for item in result["evidence_references"]
     }
+
+
+def test_analysis_scope_and_defect_totals_share_explicit_source_basis():
+    duplicate = {
+        "Date": "2026-03-08",
+        "Production": 100,
+        "Defects": 1,
+        "Downtime": 0,
+    }
+    frame = pd.DataFrame(
+        [
+            duplicate,
+            {
+                "Date": "2026-03-09",
+                "Production": 200,
+                "Defects": "not-a-number",
+                "Downtime": 5,
+            },
+            {
+                "Date": "2026-03-10",
+                "Production": 300,
+                "Defects": 3,
+                "Downtime": None,
+            },
+            {
+                "Date": "2026-03-11",
+                "Production": 400,
+                "Defects": 0,
+                "Downtime": 0,
+            },
+            duplicate,
+        ]
+    )
+
+    unified = orchestrate_manufacturing_analysis(
+        frame,
+        include_ai=False,
+    )
+    quality = analyze_quality_intelligence(frame, include_ai=False)
+
+    assert unified["analysis_scope"] == {
+        "input_records": 5,
+        "valid_records": 3,
+        "duplicate_records": 1,
+        "invalid_records": 1,
+        "empty_records": 0,
+        "eligible_records": 4,
+        "excluded_records": 1,
+        "eligibility_basis": (
+            "Unique records with valid required Production; optional metric "
+            "errors can exclude a record from that metric without excluding "
+            "it from other metrics."
+        ),
+    }
+    assert unified["metric_scope"]["production"]["value"] == 1000
+    assert unified["metric_scope"]["production"]["record_count"] == 4
+    assert unified["metric_scope"]["defects"]["value"] == 4
+    assert unified["metric_scope"]["defects"]["record_count"] == 3
+    assert unified["metric_scope"]["defects"]["excluded_records"] == 1
+    assert quality["kpi_results"]["total_defects"]["value"] == (
+        unified["metric_scope"]["defects"]["value"]
+    )
+    assert unified["data_quality"]["quality_score"] == 60
+    assert unified["confidence_assessment"]["score"] != (
+        unified["data_quality"]["quality_score"]
+    )
+
+    hardware_result = hardware_service.analyze_hardware_dataframe(frame)
+    assert hardware_result["data_quality"]["quality_score"] == (
+        hardware_result["unified_analysis"]["data_quality"]["quality_score"]
+    )
+    assert hardware_result["analysis_scope"] == (
+        hardware_result["unified_analysis"]["analysis_scope"]
+    )
+    assert hardware_result["metric_scope"] == (
+        hardware_result["unified_analysis"]["metric_scope"]
+    )
+    hardware_kpis = {item["name"]: item["value"] for item in hardware_result["kpis"]}
+    assert hardware_kpis["Tổng sản lượng"] == 1000
+    assert hardware_kpis["Tổng số lỗi"] == 4
 
 
 def test_machine_intelligence_calculates_oee_reliability_and_normalizes_events():

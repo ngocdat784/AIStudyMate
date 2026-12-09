@@ -5,6 +5,7 @@ import logging
 import math
 import re
 from dataclasses import dataclass
+from pathlib import Path
 from statistics import mean
 from typing import Any
 
@@ -1503,7 +1504,10 @@ def _analyze_one(
                     else "not_assessed"
                 )
             ),
-            "basis": "explicit unit evidence only; values are not converted",
+            "basis": (
+                "explicit units and dimension compatibility; raw and "
+                "normalized values are retained"
+            ),
         },
         {
             "id": "anomaly_review",
@@ -1521,6 +1525,18 @@ def _analyze_one(
         if field_count >= 1 and validation["valid"]
         else "low"
     )
+    limitations = [
+        "Screening rules are deterministic but are not hardware certification or device-specific operating limits.",
+        "Raw values and units are retained alongside compatible normalized values; missing values are not imputed.",
+    ]
+    if (
+        definition.analyzer_id == "memory"
+        and "memory.frequency" in present_attributes
+    ):
+        limitations.append(
+            "A reported memory clock does not by itself establish sustained "
+            "stability or measured performance."
+        )
     result = {
         "analyzer_id": definition.analyzer_id,
         "analyzer_version": definition.version,
@@ -1547,6 +1563,14 @@ def _analyze_one(
                 "Detection does not establish standards compliance.",
                 "Correlation does not establish causation.",
                 "Accuracy is not certified without reviewed ground truth.",
+                "Source measurements retain original values and units alongside compatible normalized values.",
+                *(
+                    [
+                        "A reported memory clock alone does not establish sustained stability or measured performance."
+                    ]
+                    if definition.analyzer_id == "memory"
+                    else []
+                ),
             ],
             "error_behavior": (
                 "Invalid input or output schema raises ValueError; "
@@ -1585,10 +1609,7 @@ def _analyze_one(
                 "schema validity and contextual evidence considered."
             ),
         },
-        "limitations": [
-            "Screening rules are deterministic but are not hardware certification or device-specific operating limits.",
-            "Raw values and units are preserved; no unit conversion or missing-value imputation is performed.",
-        ],
+        "limitations": limitations,
     }
     output_validation = validate_instance_against_schema(
         result,
@@ -1609,6 +1630,39 @@ def analyze_specialized_hardware(
     selected_analyzer_ids: set[str] | None = None,
 ) -> dict[str, Any]:
     profile = hardware_profile or profile_hardware_dataframe(dataframe)
+    from app.services.analysis_router import route_analysis
+
+    filename = str(dataframe.attrs.get("source_filename", "hardware.csv"))
+    file_format = Path(filename).suffix.casefold().lstrip(".") or "csv"
+    detected_components = profile.get("taxonomy", {}).get(
+        "detected_components",
+        [],
+    )
+    routing_profile = {
+        "file_format": file_format,
+        "structure": {"row_count": len(dataframe.index)},
+        "classification": {
+            "domains": profile.get("hardware_categories", []),
+            "entities": [
+                item["id"]
+                for item in detected_components
+                if item.get("id")
+            ],
+            "data_types": ["telemetry"]
+            if "attributes.sensor_name"
+            in profile.get("column_mapping", {}).values()
+            else [],
+        },
+        "unit_profile": [
+            {
+                "normalized_unit": item.get("normalized_unit"),
+                "dimension": item.get("unit_dimension"),
+            }
+            for item in profile.get("measurement_normalizations", [])
+        ],
+        "hardware_profile": profile,
+    }
+    analysis_routing = route_analysis(routing_profile)
     selected_definitions = [
         definition
         for definition in _DEFINITIONS
@@ -1697,6 +1751,10 @@ def analyze_specialized_hardware(
         ),
         "analyzer_count": len(analyzers),
         "selected_analyzer_count": len(selected_definitions),
+        "executed_analyzer_ids": [
+            item["analyzer_id"] for item in analyzers
+        ],
+        "analysis_routing": analysis_routing,
         "completed_count": sum(
             analyzer["status"] == "completed"
             for analyzer in analyzers

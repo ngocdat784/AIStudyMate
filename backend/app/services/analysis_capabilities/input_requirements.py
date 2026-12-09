@@ -8,6 +8,7 @@ _FIELD_EQUIVALENTS = {
     "gpu.clock": {"gpu_clock"},
     "gpu.hotspot_temperature": {"gpu_hotspot_temperature"},
     "memory.system_capacity": {"system_memory"},
+    "memory.frequency": {"memory_clock"},
     "cpu_temperature": {"power_thermal.cpu_temperature"},
     "gpu_temperature": {"power_thermal.gpu_temperature"},
     "power_thermal.storage_temperature": {"storage_temperature"},
@@ -30,6 +31,10 @@ def matched_fields(
     semantic_fields.update(
         str(item.get("target_attribute", "")).removeprefix("attributes.")
         for item in hardware_profile.get("semantic_mappings", [])
+    )
+    semantic_fields.update(
+        str(item.get("sensor_id", ""))
+        for item in hardware_profile.get("recognized_sensors", [])
     )
     matched = {
         field

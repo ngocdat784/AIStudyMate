@@ -85,6 +85,12 @@ def test_event_telemetry_csv_profiles_and_routes_with_source_evidence() -> None:
     assert profile["temporal"]["timestamped_observation_count"] == 3
     assert profile["temporal"]["invalid_timestamp_count"] == 1
     quality = profile["hardware_profile"]["data_quality"]
+    gpu_sensor = next(
+        item
+        for item in profile["hardware_profile"]["recognized_sensors"]
+        if item["sensor_id"] == "gpu_temperature"
+    )
+    assert gpu_sensor["domains"] == ["gpu_graphics", "power_thermal"]
     assert quality["uniqueness"]["duplicate_count"] == 0
     assert quality["temporal_integrity"]["timestamp_column"] == "event_timestamp"
     assert any(
@@ -134,6 +140,47 @@ def test_event_telemetry_csv_profiles_and_routes_with_source_evidence() -> None:
         "telemetry.event_id"
     ] == "EVT-001"
     assert validate_telemetry_records(telemetry_records)["status"] == "valid"
+
+
+def test_memory_clock_sensor_routes_to_memory_analyzer() -> None:
+    content = _csv_content(
+        "event_id,event_timestamp,metric_name,metric_value,metric_unit,device\n"
+        "EVT-MEM-001,2026-12-04T09:30:00Z,Memory Clock,2800,MHz,DDR5\n"
+    )
+
+    profile = profile_file("memory-events.csv", content)
+    routing = route_analysis(profile)
+    frame = pd.read_csv(BytesIO(content))
+    analysis = analyze_specialized_hardware(
+        frame,
+        hardware_profile=profile["hardware_profile"],
+        selected_analyzer_ids=set(routing["selected_analyzer_ids"]),
+    )
+
+    assert "memory" in routing["selected_analyzer_ids"]
+    memory_decision = next(
+        item
+        for item in routing["decisions"]
+        if item["analyzer_id"] == "memory"
+    )
+    assert "memory.frequency" in memory_decision["matched_fields"]
+    assert "memory.frequency" in memory_decision["explanation"]
+    memory_analyzer = next(
+        item for item in analysis["analyzers"]
+        if item["analyzer_id"] == "memory"
+    )
+    assert memory_analyzer["status"] == "completed"
+    assert any(
+        item["attribute"] == "memory.frequency"
+        and item["raw_value"] == 2800
+        and item["unit_raw"] == "MHz"
+        for item in memory_analyzer["evidence"]
+    )
+    assert any(
+        "does not by itself establish sustained stability" in limitation
+        for limitation in memory_analyzer["limitations"]
+    )
+    assert "memory" in analysis["analysis_routing"]["selected_analyzer_ids"]
 
 
 def test_xlsx_profile_counts_source_columns_and_empty_sheets() -> None:

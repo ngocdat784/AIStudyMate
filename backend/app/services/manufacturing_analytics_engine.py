@@ -9,6 +9,7 @@ from typing import Any
 from app.services.manufacturing_data_foundation import (
     ManufacturingDataset,
     ManufacturingRecord,
+    defect_event_value,
 )
 
 
@@ -76,7 +77,9 @@ def _daily_series(
             else None
         )
         defect_records = [
-            record for record in period_records if record.defects is not None
+            record
+            for record in period_records
+            if defect_event_value(record) is not None
         ]
         downtime_records = [
             record
@@ -101,9 +104,14 @@ def _daily_series(
                 "production": _rounded(production),
                 "defects": (
                     _rounded(
-                        sum(record.defects or 0 for record in defect_records)
+                        sum(
+                            defect_event_value(record) or 0
+                            for record in defect_records
+                        )
                     )
-                    if "Defects" in available_fields
+                    if available_fields.intersection(
+                        {"Defects", "Defective Units", "Defect", "Defect Type"}
+                    )
                     else None
                 ),
                 "defect_rate": (
@@ -131,6 +139,12 @@ def _metric_values(
     records: list[ManufacturingRecord],
     metric: str,
 ) -> list[float]:
+    if metric == "defects":
+        return [
+            value
+            for record in records
+            if (value := defect_event_value(record)) is not None
+        ]
     values = [getattr(record, metric) for record in records]
     return [
         float(value)
@@ -194,11 +208,19 @@ def analyze_manufacturing_dataset(
 
     metric_totals: dict[str, dict[str, Any]] = {}
     for record_field, metric_name, unit in _METRICS:
-        field_available = {
-            "production": "Production",
-            "defects": "Defects",
-            "downtime_minutes": "Downtime",
-        }[record_field] in available_fields
+        field_available = (
+            bool(
+                available_fields.intersection(
+                    {"Defects", "Defective Units", "Defect", "Defect Type"}
+                )
+            )
+            if record_field == "defects"
+            else {
+                "production": "Production",
+                "downtime_minutes": "Downtime",
+            }[record_field]
+            in available_fields
+        )
         values = (
             _metric_values(records, record_field)
             if field_available
@@ -210,7 +232,11 @@ def analyze_manufacturing_dataset(
                 metric=metric_name,
                 value=value,
                 unit=dataset.units.get(metric_name, unit),
-                method="sum_of_valid_records",
+                method=(
+                    "sum_of_explicit_defects_or_defective_units_or_one_per_classified_record"
+                    if metric_name == "defects"
+                    else "sum_of_valid_records"
+                ),
                 record_count=len(values),
             )
             if value is not None
@@ -223,6 +249,12 @@ def analyze_manufacturing_dataset(
             "unit": dataset.units.get(metric_name, unit),
             "record_count": len(values),
             "evidence_id": evidence_id,
+            "source_available": field_available,
+            "basis": (
+                "sum_of_explicit_defects_or_defective_units_or_one_per_classified_record"
+                if metric_name == "defects"
+                else "sum_of_valid_source_values"
+            ),
         }
 
     paired_records = [
@@ -253,6 +285,11 @@ def analyze_manufacturing_dataset(
         "unit": "percent",
         "record_count": len(paired_records),
         "evidence_id": defect_rate_evidence_id,
+        "source_available": {
+            "Production",
+            "Defects",
+        }.issubset(available_fields),
+        "basis": "paired_explicit_defects_divided_by_paired_production",
     }
 
     metric_totals["record_count"] = {
@@ -266,6 +303,8 @@ def analyze_manufacturing_dataset(
             method="count_of_unique_usable_records",
             record_count=len(records),
         ),
+        "source_available": True,
+        "basis": "count_of_unique_usable_records",
     }
 
     statistics_findings: list[dict[str, Any]] = []
@@ -502,6 +541,55 @@ def analyze_manufacturing_dataset(
     )
 
     quality = dataset.data_quality
+    analysis_scope = {
+        "input_records": quality.rows_read,
+        "valid_records": quality.valid_rows,
+        "duplicate_records": quality.duplicate_rows,
+        "invalid_records": max(
+            0,
+            quality.invalid_rows - quality.duplicate_rows,
+        ),
+        "empty_records": quality.empty_rows,
+        "eligible_records": quality.rows_used_for_analysis,
+        "excluded_records": max(
+            0,
+            quality.rows_read - quality.rows_used_for_analysis,
+        ),
+        "eligibility_basis": (
+            "Unique records with valid required Production; optional metric "
+            "errors can exclude a record from that metric without excluding "
+            "it from other metrics."
+        ),
+    }
+    metric_scope = {
+        name: {
+            "value": metric["value"],
+            "unit": metric["unit"],
+            "record_count": metric["record_count"],
+            "excluded_records": max(
+                0,
+                quality.rows_used_for_analysis - metric["record_count"],
+            ),
+            "source_available": metric.get("source_available", True),
+            "exclusion_basis": (
+                "source_fields_absent"
+                if not metric.get("source_available", True)
+                else "missing_or_invalid_metric_values"
+                if metric["record_count"] < quality.rows_used_for_analysis
+                else None
+            ),
+            "basis": metric.get("basis", "count_of_unique_usable_records"),
+            "evidence_id": metric["evidence_id"],
+        }
+        for name, metric in metric_totals.items()
+        if name in {
+            "production",
+            "defects",
+            "downtime_minutes",
+            "defect_rate",
+            "record_count",
+        }
+    }
     sample_factor = min(1.0, len(records) / 30)
     confidence_score = round(quality.quality_score * sample_factor, 1)
     confidence_level = (
@@ -562,6 +650,8 @@ def analyze_manufacturing_dataset(
     return {
         "executive_summary": executive_summary,
         "data_quality": quality.model_dump(mode="json"),
+        "analysis_scope": analysis_scope,
+        "metric_scope": metric_scope,
         "kpi_results": metric_totals,
         "statistical_findings": statistics_findings,
         "time_series": (

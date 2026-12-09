@@ -18,6 +18,7 @@ from app.services.gemini_retry import call_gemini_with_retry
 from app.services.manufacturing_data_foundation import (
     ManufacturingDataset,
     ManufacturingRecord,
+    defect_event_value,
     normalize_manufacturing_dataframe,
 )
 
@@ -129,13 +130,7 @@ def _defect_category(record: ManufacturingRecord) -> str | None:
 
 
 def _defect_events(record: ManufacturingRecord) -> float | None:
-    if record.defects is not None:
-        return float(record.defects)
-    if record.defective_units is not None:
-        return float(record.defective_units)
-    if _defect_category(record):
-        return 1.0
-    return None
+    return defect_event_value(record)
 
 
 def _complete_rate(

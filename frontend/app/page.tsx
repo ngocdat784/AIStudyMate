@@ -41,7 +41,7 @@ const SUPPORTED_HARDWARE_FILE_EXTENSIONS = [
 
 type KPI = {
   name: string;
-  value: number | string;
+  value: number | string | null;
   unit: string;
   description: string;
 };
@@ -248,6 +248,29 @@ type UnifiedAnalysisResult = {
     quality_status: string;
     rows_used_for_analysis: number;
   };
+  analysis_scope?: {
+    input_records: number;
+    valid_records: number;
+    duplicate_records: number;
+    invalid_records: number;
+    empty_records: number;
+    eligible_records: number;
+    excluded_records: number;
+    eligibility_basis: string;
+  };
+  metric_scope?: Record<
+    string,
+    {
+      value: number | null;
+      unit: string;
+      record_count: number;
+      excluded_records: number;
+      source_available: boolean;
+      exclusion_basis: string | null;
+      basis: string;
+      evidence_id: string | null;
+    }
+  >;
   kpi_results: Record<
     string,
     {
@@ -255,6 +278,7 @@ type UnifiedAnalysisResult = {
       unit: string;
       record_count: number;
       evidence_id: string | null;
+      basis?: string;
     }
   >;
   detected_anomalies: Array<{
@@ -266,6 +290,13 @@ type UnifiedAnalysisResult = {
   }>;
   evidence_references: Array<{ id: string; metric: string }>;
   analysis_limitations: string[];
+  confidence_assessment?: {
+    score: number;
+    level: "high" | "medium" | "low";
+    is_probability: false;
+    method: string;
+    rationale: string;
+  };
 };
 
 type DatasetClassification = {
@@ -287,6 +318,24 @@ type AvailableDomainAnalysis = {
   summary: string;
   metrics: Record<string, { value: number | string | null; unit: string }>;
   limitations: string[];
+};
+
+type AnalyzerRoutingDecision = {
+  analyzer_id: string;
+  status: string;
+  reason: string;
+  explanation: string;
+  matched_fields: string[];
+  missing_fields: string[];
+};
+
+type SpecializedHardwareAnalysis = {
+  executed_analyzer_ids?: string[];
+  analysis_routing?: {
+    status: string;
+    selected_analyzer_ids: string[];
+    decisions: AnalyzerRoutingDecision[];
+  };
 };
 
 type DetectedHardwareStandard = {
@@ -343,8 +392,20 @@ type HardwareProfile = {
     source_column: string;
     sensor_id: string;
     unit: string;
+    category?: string;
+    domains?: string[];
     source_sheet?: string;
     sensor_name?: string | null;
+  }>;
+  measurement_normalizations?: Array<{
+    raw_value: string | number | null;
+    raw_unit: string | null;
+    normalized_value: number | null;
+    normalized_unit: string | null;
+    unit_dimension: string | null;
+    source_column: string;
+    source_row: number;
+    device_id?: string | null;
   }>;
   unit_mappings: Array<{
     source_column: string;
@@ -567,6 +628,9 @@ type HardwareResult = {
 
   data_quality: DataQuality;
   data_processing: DataProcessing;
+  analysis_scope?: UnifiedAnalysisResult["analysis_scope"];
+  metric_scope?: UnifiedAnalysisResult["metric_scope"];
+  confidence_assessment?: UnifiedAnalysisResult["confidence_assessment"];
   anomaly_analysis: AnomalyAnalysis;
   ai_analysis: AIAnalysis;
   unified_analysis?: UnifiedAnalysisResult;
@@ -574,6 +638,7 @@ type HardwareResult = {
   domain_analyses?: Record<string, AvailableDomainAnalysis>;
   hardware_standards?: HardwareStandardsResult;
   hardware_profile?: HardwareProfile;
+  specialized_hardware_analysis?: SpecializedHardwareAnalysis | null;
   ingestion?: HardwareWorkbookIngestion;
   hardware_workbook_analysis?: HardwareWorkbookAnalysis;
   custom_prompt_response?: string;
@@ -624,6 +689,57 @@ type ExportSectionKey =
   | "warnings"
   | "recommendations";
 
+function getVisibleDomainAnalyses(
+  result: HardwareResult
+): Array<[string, AvailableDomainAnalysis]> {
+  return Object.entries(result.domain_analyses ?? {}).filter(
+    ([domain, analysis]) => {
+      if (result.dataset_classification?.analyses[domain]?.ready) {
+        return true;
+      }
+      return Object.values(analysis.metrics).some(
+        (metric) => metric.value !== null && metric.value !== ""
+      );
+    }
+  );
+}
+
+function hasManufacturingQualityAnalysis(result: HardwareResult): boolean {
+  const analyses = result.dataset_classification?.analyses;
+  return Boolean(
+    result.unified_analysis ||
+      analyses?.production?.ready ||
+      analyses?.quality?.ready
+  );
+}
+
+function hasHardwareProfileAnalysis(result: HardwareResult): boolean {
+  const profile = result.hardware_profile;
+  return Boolean(
+    profile &&
+      (result.analysis_type === "hardware" ||
+        result.analysis_type?.startsWith("hardware_") ||
+        profile.hardware_categories.length > 0 ||
+        profile.recognized_sensors.length > 0)
+  );
+}
+
+function hasKpiValue(kpi: KPI | undefined): kpi is KPI {
+  return Boolean(
+    kpi &&
+      kpi.value !== null &&
+      kpi.value !== undefined &&
+      kpi.value !== ""
+  );
+}
+
+function canShowManufacturingDeepAnalysis(result: HardwareResult): boolean {
+  return Boolean(
+    result.dataset_classification?.analyses.production?.ready ||
+      result.analysis_type === "hardware_standards_test_suite"
+  );
+}
+
 const EXPORT_SECTION_LABELS: Array<{
   key: ExportSectionKey;
   label: string;
@@ -651,7 +767,7 @@ function getAvailableExportSections(
   const sections: ExportSectionKey[] = ["executive_summary"];
   const hasRows = (value: unknown) =>
     Array.isArray(value) && value.length > 0;
-  if (hasRows(data.kpis)) sections.push("kpi_overview");
+  if (data.kpis.some(hasKpiValue)) sections.push("kpi_overview");
   if (
     hasRows(data.daily_production) ||
     hasRows(data.product_performance) ||
@@ -671,9 +787,12 @@ function getAvailableExportSections(
   if (hasRows(data.batch_performance)) sections.push("batch_analysis");
   if (hasRows(data.defect_type_analysis)) sections.push("defect_analysis");
   if (data.unified_analysis) sections.push("manufacturing_analytics");
-  if (data.domain_analyses?.machine) sections.push("machine_analysis");
-  if (data.domain_analyses?.material) sections.push("material_analysis");
-  if (data.domain_analyses?.predictive) sections.push("predictive_analysis");
+  const visibleDomains = new Set(
+    getVisibleDomainAnalyses(data).map(([domain]) => domain)
+  );
+  if (visibleDomains.has("machine")) sections.push("machine_analysis");
+  if (visibleDomains.has("material")) sections.push("material_analysis");
+  if (visibleDomains.has("predictive")) sections.push("predictive_analysis");
   if (data.dataset_classification) sections.push("dataset_classification");
   if (hasRows(data.insights) || data.ai_analysis) sections.push("ai_insights");
   if (hasRows(data.warnings)) sections.push("warnings");
@@ -3813,23 +3932,68 @@ export default function Home() {
                   )}{" "}
                   dòng được phân tích ·{" "}
                   {result.unified_analysis.evidence_references.length} evidence
+                  {result.unified_analysis.confidence_assessment
+                    ? ` · Độ tin cậy ${result.unified_analysis.confidence_assessment.level} (${result.unified_analysis.confidence_assessment.score}/100, không phải xác suất)`
+                    : ""}
                 </p>
+                {result.unified_analysis.analysis_scope && (
+                  <>
+                    <p>
+                      Phạm vi: {result.unified_analysis.analysis_scope.input_records}{" "}
+                      dòng đầu vào ·{" "}
+                      {result.unified_analysis.analysis_scope.valid_records} hợp lệ ·{" "}
+                      {result.unified_analysis.analysis_scope.duplicate_records} trùng ·{" "}
+                      {result.unified_analysis.analysis_scope.invalid_records} không hợp lệ ·{" "}
+                      {result.unified_analysis.analysis_scope.empty_records} rỗng ·{" "}
+                      {result.unified_analysis.analysis_scope.eligible_records} đủ điều kiện ·{" "}
+                      {result.unified_analysis.analysis_scope.excluded_records} bị loại.
+                    </p>
+                    <p>
+                      {result.unified_analysis.analysis_scope.eligibility_basis}
+                    </p>
+                  </>
+                )}
 
                 <div className="kpi-grid">
                   {Object.entries(
                     result.unified_analysis.kpi_results
-                  ).map(([name, metric]) => (
-                    <div className="kpi-card" key={name}>
-                      <div className="kpi-label">{name}</div>
-                      <div className="kpi-value">
-                        {metric.value === null
-                          ? "—"
-                          : metric.value.toLocaleString("vi-VN")}
+                  ).map(([name, metric]) => {
+                    const scope =
+                      result.unified_analysis?.metric_scope?.[name];
+                    return (
+                      <div className="kpi-card" key={name}>
+                        <div className="kpi-label">{name}</div>
+                        <div className="kpi-value">
+                          {metric.value === null
+                            ? "—"
+                            : metric.value.toLocaleString("vi-VN")}
+                        </div>
+                        <span className="kpi-unit">
+                          {metric.unit} · {scope?.record_count ?? metric.record_count} bản ghi
+                        </span>
+                        {scope && (
+                          <small>
+                            {scope.source_available
+                              ? `${scope.excluded_records} bản ghi không đủ dữ liệu cho metric`
+                              : "Không có trường nguồn cho metric"}
+                            {" · "}
+                            {scope.basis}
+                          </small>
+                        )}
                       </div>
-                      <span className="kpi-unit">{metric.unit}</span>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
+
+                {result.unified_analysis.analysis_limitations.length > 0 && (
+                  <ul>
+                    {result.unified_analysis.analysis_limitations.map(
+                      (limitation) => (
+                        <li key={limitation}>{limitation}</li>
+                      )
+                    )}
+                  </ul>
+                )}
 
                 {result.unified_analysis.detected_anomalies.length > 0 && (
                   <div>
@@ -4348,7 +4512,7 @@ export default function Home() {
               </section>
             )}
 
-            {result.hardware_profile && (
+            {result.hardware_profile && hasHardwareProfileAnalysis(result) && (
               <section className="dashboard-card" id="hardware-knowledge-profile">
                 <div className="dashboard-card-header">
                   <div>
@@ -4383,10 +4547,77 @@ export default function Home() {
                     {result.hardware_profile.recognized_sensors
                       .map(
                         (sensor) =>
-                          `${sensor.source_sheet ? `${sensor.source_sheet} · ` : ""}${sensor.sensor_name ?? sensor.source_column} → ${sensor.sensor_id} (${sensor.unit})`
+                          `${sensor.source_sheet ? `${sensor.source_sheet} · ` : ""}${sensor.sensor_name ?? sensor.source_column} → ${sensor.sensor_id} (${sensor.unit})${sensor.domains?.length ? ` · ${sensor.domains.join(" + ")}` : ""}`
                       )
                       .join("; ")}
                   </p>
+                )}
+                {result.specialized_hardware_analysis?.analysis_routing && (
+                  <>
+                    <h4>Quyết định chọn analyzer</h4>
+                    <p>
+                      Được chọn:{" "}
+                      {result.specialized_hardware_analysis.analysis_routing
+                        .selected_analyzer_ids.join(", ") || "không có"}{" "}
+                      · Đã thực thi:{" "}
+                      {result.specialized_hardware_analysis.executed_analyzer_ids?.join(
+                        ", "
+                      ) || "không có"}
+                    </p>
+                    <ul>
+                      {result.specialized_hardware_analysis.analysis_routing.decisions.map(
+                        (decision) => (
+                          <li key={decision.analyzer_id}>
+                            <strong>
+                              {decision.analyzer_id} · {decision.status}
+                            </strong>
+                            : {decision.explanation}
+                            {decision.matched_fields.length > 0 &&
+                              ` Matched: ${decision.matched_fields.join(", ")}.`}
+                          </li>
+                        )
+                      )}
+                    </ul>
+                  </>
+                )}
+                {(result.hardware_profile.measurement_normalizations?.length ??
+                  0) > 0 && (
+                  <>
+                    <h4>
+                      Đơn vị và giá trị đo gốc (
+                      {result.hardware_profile.measurement_normalizations?.length ?? 0})
+                    </h4>
+                    <ul>
+                      {result.hardware_profile.measurement_normalizations
+                        ?.slice(0, 20)
+                        .map((measurement, index) => (
+                          <li
+                            key={`${measurement.source_row}-${measurement.source_column}-${index}`}
+                          >
+                            Dòng {measurement.source_row}, {measurement.source_column}
+                            {measurement.device_id
+                              ? ` · ${measurement.device_id}`
+                              : ""}
+                            : {String(measurement.raw_value ?? "—")}{" "}
+                            {measurement.raw_unit ?? ""}
+                            {" → "}
+                            {measurement.normalized_value === null
+                              ? "chưa chuẩn hóa"
+                              : `${measurement.normalized_value} ${measurement.normalized_unit ?? ""}`}
+                            {measurement.unit_dimension
+                              ? ` (${measurement.unit_dimension})`
+                              : ""}
+                          </li>
+                        ))}
+                    </ul>
+                    {(result.hardware_profile.measurement_normalizations?.length ??
+                      0) > 20 && (
+                      <p>
+                        Chỉ hiển thị 20/{result.hardware_profile.measurement_normalizations?.length ?? 0}{" "}
+                        quan sát; dữ liệu gốc đầy đủ vẫn được giữ trong response.
+                      </p>
+                    )}
+                  </>
                 )}
                 <p>
                   Cột gốc được giữ nguyên:{" "}
@@ -4448,23 +4679,28 @@ export default function Home() {
                   {result.dataset_classification.recognized_fields.join(", ") ||
                     "chưa có"}
                 </p>
-                <ul>
-                  {Object.entries(
-                    result.dataset_classification.analyses
-                  ).map(([name, analysis]) => (
-                    <li key={name}>
-                      {analysis.label}:{" "}
-                      {analysis.ready
-                        ? `sẵn sàng (${analysis.matched_fields.join(", ")})`
-                        : "chưa đủ dữ liệu"}
-                    </li>
-                  ))}
-                </ul>
+                {Object.values(result.dataset_classification.analyses).some(
+                  (analysis) => analysis.ready
+                ) && (
+                  <ul>
+                    {Object.entries(
+                      result.dataset_classification.analyses
+                    )
+                      .filter(([, analysis]) => analysis.ready)
+                      .map(([name, analysis]) => (
+                        <li key={name}>
+                          {analysis.label}: sẵn sàng
+                          {analysis.matched_fields.length > 0
+                            ? ` (${analysis.matched_fields.join(", ")})`
+                            : ""}
+                        </li>
+                      ))}
+                  </ul>
+                )}
               </section>
             )}
 
-            {result.domain_analyses &&
-              Object.entries(result.domain_analyses).map(
+            {getVisibleDomainAnalyses(result).map(
                 ([domain, analysis]) => (
                   <section
                     className="dashboard-card"
@@ -5088,79 +5324,54 @@ export default function Home() {
             {/* KPI Cards */}
             {/* -------------------------------- */}
 
-            <section className="kpi-grid">
+            {(hasKpiValue(totalProduction) ||
+              hasKpiValue(defectRate) ||
+              hasKpiValue(totalDowntime) ||
+              hasKpiValue(productCount)) && (
+              <section className="kpi-grid">
+                {hasKpiValue(totalProduction) && (
+                  <KPICard
+                    label="Tổng sản lượng"
+                    value={Number(totalProduction.value).toLocaleString(
+                      "vi-VN"
+                    )}
+                    unit={totalProduction.unit || "đơn vị"}
+                    description={totalProduction.description}
+                  />
+                )}
 
-              <KPICard
-                label="Tổng sản lượng"
-                value={
-                  totalProduction
-                    ? Number(
-                        totalProduction.value
-                      ).toLocaleString(
-                        "vi-VN"
-                      )
-                    : "--"
-                }
-                unit={
-                  totalProduction?.unit ||
-                  "đơn vị"
-                }
-                description={totalProduction?.description}
-              />
+                {hasKpiValue(defectRate) && (
+                  <KPICard
+                    label="Tỷ lệ lỗi"
+                    value={Number(defectRate.value).toLocaleString("vi-VN", {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })}
+                    unit={defectRate.unit || "%"}
+                    description={defectRate.description}
+                  />
+                )}
 
-              <KPICard
-                label="Tỷ lệ lỗi"
-                value={
-                  defectRate
-                    ? Number(
-                        defectRate.value
-                      ).toLocaleString("vi-VN", {
-                        minimumFractionDigits: 2,
-                        maximumFractionDigits: 2,
-                      })
-                    : "--"
-                }
-                unit={
-                  defectRate?.unit ||
-                  "%"
-                }
-                description={defectRate?.description}
-              />
+                {hasKpiValue(totalDowntime) && (
+                  <KPICard
+                    label="Tổng downtime"
+                    value={Number(totalDowntime.value).toLocaleString(
+                      "vi-VN"
+                    )}
+                    unit={totalDowntime.unit || "phút"}
+                    description={totalDowntime.description}
+                  />
+                )}
 
-              <KPICard
-                label="Tổng downtime"
-                value={
-                  totalDowntime
-                    ? Number(
-                        totalDowntime.value
-                      ).toLocaleString(
-                        "vi-VN"
-                      )
-                    : "--"
-                }
-                unit={
-                  totalDowntime?.unit ||
-                  "phút"
-                }
-                description={totalDowntime?.description}
-              />
-
-              <KPICard
-                label="Số sản phẩm"
-                value={
-                  productCount
-                    ? Number(
-                        productCount.value
-                      ).toString()
-                    : "--"
-                }
-                unit={
-                  productCount?.unit ||
-                  "sản phẩm"
-                }
-              />
-
-            </section>
+                {hasKpiValue(productCount) && (
+                  <KPICard
+                    label="Số sản phẩm"
+                    value={Number(productCount.value).toString()}
+                    unit={productCount.unit || "sản phẩm"}
+                  />
+                )}
+              </section>
+            )}
 
 
 
@@ -5168,15 +5379,13 @@ export default function Home() {
             {/* Data Quality */}
             {/* -------------------------------- */}
 
-            <DataQualityCard
-              dataQuality={
-                result.data_quality
-              }
-              dataProcessing={result.data_processing}
-              hasDefectTypeData={
-                result.data_scope.has_defect_type_data
-              }
-            />
+            {hasManufacturingQualityAnalysis(result) && (
+              <DataQualityCard
+                dataQuality={result.data_quality}
+                dataProcessing={result.data_processing}
+                hasDefectTypeData={result.data_scope.has_defect_type_data}
+              />
+            )}
 
 
 
@@ -5457,27 +5666,30 @@ export default function Home() {
             {/* AI Insights */}
             {/* -------------------------------- */}
 
-            <section className="ai-grid">
-
-              <AISection
-                number="10"
-                title="AI Insights"
-                items={
-                  result.insights
-                }
-                className="insights"
-              />
-
-              <AISection
-                number="11"
-                title="Warnings"
-                items={
-                  result.warnings
-                }
-                className="warnings"
-              />
-
-            </section>
+            {(result.insights.length > 0 || result.warnings.length > 0) && (
+              <section className="ai-grid">
+                {result.insights.length > 0 && (
+                  <AISection
+                    number="10"
+                    title={
+                      isHardwareAnalysis
+                        ? "Tóm tắt phân tích phần cứng"
+                        : "AI Insights"
+                    }
+                    items={result.insights}
+                    className="insights"
+                  />
+                )}
+                {result.warnings.length > 0 && (
+                  <AISection
+                    number="11"
+                    title="Warnings"
+                    items={result.warnings}
+                    className="warnings"
+                  />
+                )}
+              </section>
+            )}
 
 
 
@@ -5485,21 +5697,20 @@ export default function Home() {
             {/* Recommendations */}
             {/* -------------------------------- */}
 
-            <AISection
-              number="12"
-              title="AI Recommendations"
-              items={
-                result.recommendations
-              }
-              className="recommendations"
-            />
+            {result.recommendations.length > 0 && (
+              <AISection
+                number="12"
+                title="AI Recommendations"
+                items={result.recommendations}
+                className="recommendations"
+              />
+            )}
 
             {/* -------------------------------- */}
             {/* AI Deep Analysis */}
             {/* -------------------------------- */}
 
-            {(result.dataset_classification?.domain !== "hardware" ||
-              result.analysis_type === "hardware_standards_test_suite") && (
+            {canShowManufacturingDeepAnalysis(result) && (
             <section className="ai-deep-analysis">
 
               <div className="ai-deep-header">
@@ -5531,62 +5742,84 @@ export default function Home() {
                 analysis={result.ai_analysis.executive_summary}
               />
 
-              <AIAnalysisSection
-                number="14"
-                title="Phân tích sản xuất"
-                subtitle="Production analysis"
-                analysis={result.ai_analysis.production_analysis}
-              />
+              {result.dataset_classification?.analyses.production?.ready && (
+                <AIAnalysisSection
+                  number="14"
+                  title="Phân tích sản xuất"
+                  subtitle="Production analysis"
+                  analysis={result.ai_analysis.production_analysis}
+                />
+              )}
 
-              <AIAnalysisSection
-                number="15"
-                title="Phân tích chất lượng"
-                subtitle="Quality analysis"
-                analysis={result.ai_analysis.quality_analysis}
-              />
+              {(result.dataset_classification?.analyses.quality?.ready ||
+                result.data_scope.has_defect_data) && (
+                <AIAnalysisSection
+                  number="15"
+                  title="Phân tích chất lượng"
+                  subtitle="Quality analysis"
+                  analysis={result.ai_analysis.quality_analysis}
+                />
+              )}
 
-              <AIAnalysisSection
-                number="16"
-                title="Phân tích linh kiện"
-                subtitle="Component analysis"
-                analysis={result.ai_analysis.component_analysis}
-              />
+              {result.data_scope.has_component_data && (
+                <AIAnalysisSection
+                  number="16"
+                  title="Phân tích linh kiện"
+                  subtitle="Component analysis"
+                  analysis={result.ai_analysis.component_analysis}
+                />
+              )}
 
-              <AIAnalysisSection
-                number="17"
-                title="Phân tích nhà cung cấp"
-                subtitle="Supplier analysis"
-                analysis={result.ai_analysis.supplier_analysis}
-              />
+              {result.data_scope.has_supplier_data && (
+                <AIAnalysisSection
+                  number="17"
+                  title="Phân tích nhà cung cấp"
+                  subtitle="Supplier analysis"
+                  analysis={result.ai_analysis.supplier_analysis}
+                />
+              )}
 
-              <AIAnalysisSection
-                number="18"
-                title="Phân tích lô sản xuất"
-                subtitle="Batch analysis"
-                analysis={result.ai_analysis.batch_analysis}
-              />
+              {result.data_scope.has_batch_data && (
+                <AIAnalysisSection
+                  number="18"
+                  title="Phân tích lô sản xuất"
+                  subtitle="Batch analysis"
+                  analysis={result.ai_analysis.batch_analysis}
+                />
+              )}
 
-              <AIAnalysisSection
-                number="19"
-                title="Phân tích downtime"
-                subtitle="Downtime analysis"
-                analysis={result.ai_analysis.downtime_analysis}
-              />
+              {result.data_scope.has_downtime_data && (
+                <AIAnalysisSection
+                  number="19"
+                  title="Phân tích downtime"
+                  subtitle="Downtime analysis"
+                  analysis={result.ai_analysis.downtime_analysis}
+                />
+              )}
 
-              <AnomalyHighlightsSection
-                number="20"
-                anomalyAnalysis={result.anomaly_analysis}
-              />
+              {result.anomaly_analysis.status === "completed" &&
+                Object.values(result.anomaly_analysis.findings).some(
+                  Boolean
+                ) && (
+                  <AnomalyHighlightsSection
+                    number="20"
+                    anomalyAnalysis={result.anomaly_analysis}
+                  />
+                )}
 
-              <RiskAreasSection
-                number="21"
-                risks={result.ai_analysis.risk_areas}
-              />
+              {result.ai_analysis.risk_areas.length > 0 && (
+                <RiskAreasSection
+                  number="21"
+                  risks={result.ai_analysis.risk_areas}
+                />
+              )}
 
-              <RecommendedActionsSection
-                number="22"
-                actions={result.ai_analysis.recommended_actions}
-              />
+              {result.ai_analysis.recommended_actions.length > 0 && (
+                <RecommendedActionsSection
+                  number="22"
+                  actions={result.ai_analysis.recommended_actions}
+                />
+              )}
 
             </section>
             )}

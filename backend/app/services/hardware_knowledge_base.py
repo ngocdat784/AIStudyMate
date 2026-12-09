@@ -85,7 +85,7 @@ def _taxonomy_categories() -> list[dict[str, Any]]:
     return categories
 
 
-def _match_sensors(column: str) -> list[dict[str, str]]:
+def _match_sensors(column: str) -> list[dict[str, Any]]:
     data = load_knowledge_json("dictionaries/sensor_dictionary.json")
     sensors = data.get("sensors")
     if not isinstance(sensors, list):
@@ -93,7 +93,7 @@ def _match_sensors(column: str) -> list[dict[str, str]]:
     normalized = _normalize_header(column).replace("_", " ")
     if re.search(r"\bpower on hours?\b", normalized):
         return []
-    matches: list[tuple[int, dict[str, str]]] = []
+    matches: list[tuple[int, dict[str, Any]]] = []
     for sensor in sensors:
         if not isinstance(sensor, dict):
             continue
@@ -113,6 +113,13 @@ def _match_sensors(column: str) -> list[dict[str, str]]:
                     "id": str(sensor["id"]),
                     "unit": str(sensor["unit"]),
                     "category": str(sensor["category"]),
+                    "domains": [
+                        str(domain)
+                        for domain in sensor.get(
+                            "domains",
+                            [sensor["category"]],
+                        )
+                    ],
                 },
             ))
     if not matches:
@@ -531,7 +538,7 @@ def profile_hardware_dataframe(
     unknown_fields: list[dict[str, Any]] = []
     mapped_categories: set[str] = set()
     unit_mappings: list[dict[str, Any]] = []
-    recognized_sensors: list[dict[str, str]] = []
+    recognized_sensors: list[dict[str, Any]] = []
     semantic_mappings: list[dict[str, Any]] = []
     unresolved_semantics: list[dict[str, Any]] = []
     unit_dictionary = load_knowledge_json("dictionaries/unit_dictionary.json")
@@ -593,14 +600,18 @@ def profile_hardware_dataframe(
 
     def record_sensor_matches(
         source_column: str,
-        matches: list[dict[str, str]],
+        matches: list[dict[str, Any]],
     ) -> None:
         for sensor in matches:
             add_attribute_category(sensor["category"])
+            for domain in sensor["domains"]:
+                add_attribute_category(domain)
             recognized_sensors.append({
                 "source_column": source_column,
                 "sensor_id": sensor["id"],
                 "unit": sensor["unit"],
+                "category": sensor["category"],
+                "domains": sensor["domains"],
             })
     known_units = {
         unit.casefold()
@@ -883,7 +894,10 @@ def profile_hardware_dataframe(
                         "sensor_id": sensor["id"],
                         "unit": sensor["unit"],
                         "category": sensor["category"],
+                        "domains": sensor["domains"],
                     })
+                    for domain in sensor["domains"]:
+                        add_attribute_category(domain)
                     existing_sensor_labels.add(sensor_key)
 
             for row_index, sensor_label in dataframe[sensor_column].items():

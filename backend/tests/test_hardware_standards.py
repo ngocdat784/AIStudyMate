@@ -805,7 +805,13 @@ class HardwareStandardsTests(unittest.TestCase):
             None,
         )
         self.assertIn(
-            {"source_column": "Chassis Fan Speed", "sensor_id": "fan_speed", "unit": "rpm"},
+            {
+                "source_column": "Chassis Fan Speed",
+                "sensor_id": "fan_speed",
+                "unit": "rpm",
+                "category": "power_thermal",
+                "domains": ["power_thermal"],
+            },
             profile["recognized_sensors"],
         )
 

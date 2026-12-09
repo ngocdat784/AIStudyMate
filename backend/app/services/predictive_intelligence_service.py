@@ -448,19 +448,29 @@ def _forecast_metric(
     ]
     rows = _build_feature_rows(clean)
     reasons: list[str] = []
+    reasons_vi: list[str] = []
     if len(clean) < _MIN_OBSERVED_PERIODS:
         reasons.append(
             f"Need at least {_MIN_OBSERVED_PERIODS} valid observations; "
             f"received {len(clean)}."
+        )
+        reasons_vi.append(
+            f"Cần ít nhất {_MIN_OBSERVED_PERIODS} kỳ hợp lệ; hiện có {len(clean)}."
         )
     if len(rows) < _MIN_FEATURE_ROWS:
         reasons.append(
             f"Need at least {_MIN_FEATURE_ROWS} leakage-safe feature rows; "
             f"received {len(rows)}."
         )
+        reasons_vi.append(
+            f"Cần ít nhất {_MIN_FEATURE_ROWS} dòng đặc trưng an toàn; hiện có {len(rows)}."
+        )
     if coverage_percent < 50:
         reasons.append(
             "Observed dates cover less than half of the calendar history."
+        )
+        reasons_vi.append(
+            f"Độ phủ thời gian hiện là {coverage_percent:.1f}%; yêu cầu tối thiểu là 50%."
         )
     split = _split_ranges(rows)
     if any(split[name]["count"] < count for name, count in (
@@ -472,6 +482,23 @@ def _forecast_metric(
             "Chronological backtesting needs at least four train, two validation, "
             "and two test feature rows."
         )
+        reasons_vi.append(
+            "Kiểm định theo thời gian cần tối thiểu 4 dòng huấn luyện, "
+            "2 dòng kiểm định và 2 dòng kiểm thử."
+        )
+    requirements = {
+        "minimum_valid_observations": _MIN_OBSERVED_PERIODS,
+        "observed_valid_observations": len(clean),
+        "minimum_feature_rows": _MIN_FEATURE_ROWS,
+        "observed_feature_rows": len(rows),
+        "minimum_coverage_percent": 50,
+        "observed_coverage_percent": round(coverage_percent, 2),
+        "minimum_temporal_split_rows": {
+            "train": 4,
+            "validation": 2,
+            "test": 2,
+        },
+    }
     if reasons:
         return {
             "metric": metric,
@@ -481,6 +508,8 @@ def _forecast_metric(
             "feature_row_count": len(rows),
             "temporal_split": split,
             "reason": " ".join(reasons),
+            "reason_vi": " ".join(reasons_vi),
+            "requirements": requirements,
             "model_type": "none",
             "backtest": None,
             "prediction_interval": {
@@ -580,6 +609,8 @@ def _forecast_metric(
         "forecast": forecast_rows,
         "observed_count": len(clean),
         "feature_row_count": len(rows),
+        "reason_vi": None,
+        "requirements": requirements,
         "temporal_split": split,
         "model_type": "statistical_baseline",
         "selected_method": chosen_method,

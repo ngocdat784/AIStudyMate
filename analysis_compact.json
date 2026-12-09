@@ -1,0 +1,252 @@
+{
+  "analysis_type": "hardware_telemetry",
+  "title": "Phân tích dữ liệu phần cứng",
+  "summary": "Đã đọc 6 bản ghi phần cứng. Không chạy phân tích sản xuất cho bộ dữ liệu này.",
+  "ai_status": "available",
+  "analysis_history_id": 288,
+  "dataset_domains": [
+    "cpu_processor",
+    "gpu_graphics",
+    "memory",
+    "monitoring_telemetry",
+    "power_thermal"
+  ],
+  "sensors": [
+    {
+      "sensor_raw": "CPU Package Temperature",
+      "sensor_id": "cpu_package_temperature",
+      "unit": "Cel",
+      "category": "cpu_processor"
+    },
+    {
+      "sensor_raw": "CPU Core Voltage",
+      "sensor_id": "cpu_core_voltage",
+      "unit": "V",
+      "category": "cpu_processor"
+    },
+    {
+      "sensor_raw": "GPU Temperature",
+      "sensor_id": "gpu_temperature",
+      "unit": "Cel",
+      "category": "power_thermal"
+    },
+    {
+      "sensor_raw": "GPU Memory Used",
+      "sensor_id": "gpu_memory_used",
+      "unit": "By",
+      "category": "gpu_graphics"
+    },
+    {
+      "sensor_raw": "Memory Clock",
+      "sensor_id": "memory_clock",
+      "unit": "Hz",
+      "category": "memory"
+    },
+    {
+      "sensor_raw": "Fan Speed",
+      "sensor_id": "fan_speed",
+      "unit": "rpm",
+      "category": "power_thermal"
+    }
+  ],
+  "data_quality": {
+    "status": "passed",
+    "row_count": 6,
+    "completeness": "passed",
+    "validity": "passed",
+    "consistency": "passed",
+    "uniqueness": "passed",
+    "temporal_integrity": "not_evaluated"
+  },
+  "domains": {
+    "cpu": {
+      "summary": "Nhận diện 3 bản ghi liên quan đến chủ đề cpu. Có 3 giá trị đo dạng số."
+    },
+    "gpu": {
+      "summary": "Nhận diện 2 bản ghi liên quan đến chủ đề gpu. Có 2 giá trị đo dạng số."
+    },
+    "memory": {
+      "summary": "Nhận diện 2 bản ghi liên quan đến chủ đề memory. Có 2 giá trị đo dạng số."
+    },
+    "power_thermal": {
+      "summary": "Nhận diện 4 bản ghi liên quan đến chủ đề power thermal. Có 4 giá trị đo dạng số."
+    },
+    "telemetry": {
+      "summary": "Nhận diện 6 bản ghi liên quan đến chủ đề telemetry. Có 6 giá trị đo dạng số."
+    }
+  },
+  "routing": {
+    "status": "selected",
+    "selected": [
+      "cpu",
+      "gpu",
+      "thermal"
+    ],
+    "decisions": [
+      {
+        "analyzer": "connectivity",
+        "status": "not_applicable",
+        "reason": "no_supported_fields_present",
+        "matched": [],
+        "missing": [],
+        "missing_units": []
+      },
+      {
+        "analyzer": "cpu",
+        "status": "selected",
+        "reason": "profile_requirements_satisfied",
+        "matched": [
+          "cpu.core_voltage_reported",
+          "cpu.package_temperature"
+        ],
+        "missing": [],
+        "missing_units": []
+      },
+      {
+        "analyzer": "diagnostic",
+        "status": "not_applicable",
+        "reason": "no_supported_fields_present",
+        "matched": [],
+        "missing": [],
+        "missing_units": []
+      },
+      {
+        "analyzer": "firmware",
+        "status": "not_applicable",
+        "reason": "no_supported_fields_present",
+        "matched": [],
+        "missing": [],
+        "missing_units": []
+      },
+      {
+        "analyzer": "gpu",
+        "status": "selected",
+        "reason": "profile_requirements_satisfied",
+        "matched": [
+          "gpu_temperature"
+        ],
+        "missing": [],
+        "missing_units": []
+      },
+      {
+        "analyzer": "memory",
+        "status": "not_applicable",
+        "reason": "no_supported_fields_present",
+        "matched": [],
+        "missing": [],
+        "missing_units": []
+      },
+      {
+        "analyzer": "performance",
+        "status": "not_applicable",
+        "reason": "no_supported_fields_present",
+        "matched": [],
+        "missing": [],
+        "missing_units": []
+      },
+      {
+        "analyzer": "power",
+        "status": "not_applicable",
+        "reason": "no_supported_fields_present",
+        "matched": [],
+        "missing": [],
+        "missing_units": []
+      },
+      {
+        "analyzer": "production",
+        "status": "not_applicable",
+        "reason": "no_matching_domain_or_data_type",
+        "matched": [],
+        "missing": [
+          "production_count"
+        ],
+        "missing_units": []
+      },
+      {
+        "analyzer": "quality",
+        "status": "not_applicable",
+        "reason": "no_matching_domain_or_data_type",
+        "matched": [],
+        "missing": [
+          "defect_count"
+        ],
+        "missing_units": []
+      },
+      {
+        "analyzer": "storage",
+        "status": "not_applicable",
+        "reason": "no_supported_fields_present",
+        "matched": [],
+        "missing": [],
+        "missing_units": []
+      },
+      {
+        "analyzer": "thermal",
+        "status": "selected",
+        "reason": "profile_requirements_satisfied",
+        "matched": [
+          "cpu.package_temperature",
+          "gpu_temperature",
+          "power_thermal.fan_speed"
+        ],
+        "missing": [],
+        "missing_units": []
+      }
+    ]
+  },
+  "execution": [
+    {
+      "node": "file_profiling",
+      "status": "completed",
+      "errors": []
+    },
+    {
+      "node": "semantic_mapping",
+      "status": "completed",
+      "errors": []
+    },
+    {
+      "node": "analysis_routing",
+      "status": "completed",
+      "errors": []
+    },
+    {
+      "node": "analyzer:cpu",
+      "status": "completed",
+      "errors": []
+    },
+    {
+      "node": "analyzer:gpu",
+      "status": "completed",
+      "errors": []
+    },
+    {
+      "node": "analyzer:thermal",
+      "status": "completed",
+      "errors": []
+    },
+    {
+      "node": "cross_domain",
+      "status": "completed",
+      "errors": []
+    },
+    {
+      "node": "evidence_aggregation",
+      "status": "completed",
+      "errors": []
+    },
+    {
+      "node": "final_result",
+      "status": "completed",
+      "errors": []
+    }
+  ],
+  "warnings": [
+    "Phân nhóm dựa trên tên trường và nhãn trong dữ liệu; không gộp các số đo khác đơn vị hoặc suy diễn giá trị còn thiếu."
+  ],
+  "evidence_traceability": {
+    "status": "available",
+    "reference_count": 59,
+    "total_evidence_count": 59
+  }
+}

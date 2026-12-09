@@ -102,6 +102,31 @@ prerequisite; ví dụ yêu cầu GPU nhưng file chỉ có CPU sẽ ghi GPU là
 `insufficient_data`, không tự dựng kết quả. Kết quả AI (nếu được cấu hình)
 chỉ diễn giải các đầu ra xác định và quyết định routing đã ghi nhận.
 
+### Đọc phạm vi KPI, routing và evidence
+
+Với kết quả phân tích có `unified_analysis`, dùng các trường sau để đánh giá
+chất lượng thay vì chỉ dựa vào HTTP 200:
+
+- `analysis_scope` tách tổng dòng đầu vào, dòng hợp lệ, trùng, không hợp lệ,
+  rỗng, đủ điều kiện và bị loại. `eligible_records` có thể lớn hơn
+  `valid_records`: lỗi ở cột tùy chọn chỉ loại dòng khỏi metric bị ảnh hưởng,
+  không nhất thiết loại dòng khỏi mọi metric.
+- `metric_scope` ghi giá trị, đơn vị, số dòng được tính, số dòng không đủ dữ
+  liệu, căn cứ tính (`basis`) và `evidence_id` riêng cho từng metric.
+  `defect_rate` dùng các dòng có cả `Production` và `Defects` hợp lệ; số
+  `defects` có thể dùng số lỗi tường minh, số defective units hoặc một sự kiện
+  cho dòng có phân loại lỗi, theo `basis`.
+- `data_quality.quality_score` là điểm chất lượng dữ liệu; còn
+  `confidence_assessment` là heuristic riêng, không phải xác suất đúng.
+- `analysis_routing.decisions[].explanation` giải thích vì sao analyzer được
+  chọn hoặc chưa phù hợp. Trong hardware profile, `measurement_normalizations`
+  giữ giá trị/đơn vị gốc cùng giá trị/đơn vị chuẩn hóa và số dòng nguồn để đối
+  chiếu evidence. Ví dụ `MHz` được chuẩn hóa về `Hz`, còn `MT/s` thuộc chiều
+  data-rate riêng; không suy ra hiệu năng hoặc độ ổn định chỉ từ clock.
+- Với dự báo `insufficient_data`, xem `reason_vi` và `requirements` của từng
+  forecast; chúng nêu số quan sát hiện có và điều kiện còn thiếu. Phân tích
+  máy không có `Machine ID` chỉ được hiểu ở cấp tổng hợp.
+
 ### Hardware Telemetry Dataset riêng
 
 Các endpoint dưới đây cần bearer token admin/operator. Đây là luồng
@@ -756,7 +781,83 @@ server.
   nhận JSON `{"records":[...]}`; hãy dùng ví dụ ingest ở mục 3, không upload
   CSV này vào endpoint JSON.
 
-## 9. Kiểm tra response và lỗi
+## 9. Tạo báo cáo JSON rút gọn từ response
+
+Quy trình này áp dụng chung cho response JSON của các endpoint phân tích:
+
+1. Trong Swagger, chạy endpoint cần kiểm thử và lưu phần **Response body**
+   thành file JSON, ví dụ `D:\AIpicture\analysis_result.json`. Không lưu
+   access token, request headers hoặc thông tin đăng nhập vào file.
+2. Chạy script từ thư mục backend:
+
+```powershell
+cd D:\AIpicture\backend
+.\venv\Scripts\python.exe scripts\summarize_analysis_response.py `
+  D:\AIpicture\analysis_result.json `
+  --output D:\AIpicture\analysis_compact.json
+```
+
+3. Gửi nội dung `analysis_compact.json` để đánh giá kết quả. Script chỉ đọc
+   response đã lưu; không gọi API hoặc chạy lại phân tích.
+
+Không truyền tham số thì script đọc `analysis_result.json` và tạo
+`analysis_compact.json` trong thư mục hiện tại. Báo cáo giữ gọn các trường
+chính, mọi quyết định routing, trạng thái từng execution node, sensor,
+chất lượng dữ liệu, domain summaries, warnings và số liệu evidence
+traceability. Các mảng nhận cả dạng JSON list lẫn dạng object có khóa `items`.
+Trường không có trong response được để trống hoặc bỏ qua theo cấu trúc mục
+đó; vì vậy response gốc vẫn cần được giữ để đối chiếu evidence chi tiết.
+
+Ví dụ báo cáo:
+
+```json
+{
+  "analysis_type": "hardware_analysis",
+  "title": "Hardware analysis",
+  "summary": "Analysis complete.",
+  "ai_status": "not_configured",
+  "analysis_history_id": "history-id",
+  "dataset_domains": ["cpu_processor", "power_thermal"],
+  "sensors": [
+    {
+      "sensor_raw": "CPU Package Temperature",
+      "sensor_id": "cpu_package_temperature",
+      "unit": "Cel",
+      "category": "cpu_processor"
+    }
+  ],
+  "data_quality": {
+    "status": "passed",
+    "row_count": 6,
+    "completeness": "passed",
+    "validity": "passed",
+    "consistency": "passed",
+    "uniqueness": "passed",
+    "temporal_integrity": "not_evaluated"
+  },
+  "domains": {
+    "cpu": {"summary": "Three CPU readings."}
+  },
+  "routing": {
+    "status": "completed",
+    "selected": ["cpu"],
+    "decisions": []
+  },
+  "execution": [],
+  "warnings": [],
+  "evidence_traceability": {
+    "status": "available",
+    "reference_count": 12,
+    "total_evidence_count": 12
+  }
+}
+```
+
+Script nằm tại [`summarize_analysis_response.py`](../backend/scripts/summarize_analysis_response.py).
+Nếu file đầu vào không đọc được hoặc JSON không hợp lệ, script báo lỗi ra
+terminal và thoát với mã lỗi thay vì tạo báo cáo giả.
+
+## 10. Kiểm tra response và lỗi
 
 - `200`/`201`: đọc response, copy ID trả về cho bước tiếp theo.
 - `401`: chưa authorize hoặc token hết hạn.

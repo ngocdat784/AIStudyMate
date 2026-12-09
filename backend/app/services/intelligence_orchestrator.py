@@ -61,6 +61,8 @@ class UnifiedAnalysisResult(BaseModel):
     executive_summary: str
     executive_summary_evidence_ids: list[str] = Field(default_factory=list)
     data_quality: dict[str, Any]
+    analysis_scope: dict[str, Any]
+    metric_scope: dict[str, Any]
     kpi_results: dict[str, Any]
     statistical_findings: list[dict[str, Any]]
     time_series: list[dict[str, Any]]
@@ -191,6 +193,8 @@ def _interpret_with_gemini(
     prompt_context = {
         "request": classification,
         "kpi_results": analytics["kpi_results"],
+        "analysis_scope": analytics["analysis_scope"],
+        "metric_scope": analytics["metric_scope"],
         "statistical_findings": analytics["statistical_findings"],
         "detected_anomalies": analytics["detected_anomalies"],
         "potential_bottlenecks": analytics["potential_bottlenecks"],

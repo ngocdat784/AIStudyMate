@@ -65,7 +65,7 @@ class KPI(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str
-    value: float | int | str
+    value: float | int | str | None
     unit: str
     description: str
 
@@ -710,6 +710,9 @@ def find_column(
 
         if alias in normalized_columns:
             return normalized_columns[alias]
+
+    if field == "defects":
+        return None
 
     # -----------------------------------------------------
     # Partial match
@@ -2678,6 +2681,18 @@ def _analyze_available_domains(
                 for key, value in detail.get("forecasts", {}).items()
                 if isinstance(value, dict)
             }
+        limitations = list(detail.get("analysis_limitations", []))
+        if analysis == "predictive":
+            limitations.extend(
+                f"{metric_name}: {forecast['reason_vi']}"
+                for metric_name, forecast in detail.get(
+                    "forecasts",
+                    {},
+                ).items()
+                if isinstance(forecast, dict)
+                and forecast.get("status") == "insufficient_data"
+                and forecast.get("reason_vi")
+            )
         results[analysis] = {
             "title": title,
             "summary": detail.get("executive_summary") or (
@@ -2686,7 +2701,7 @@ def _analyze_available_domains(
                 else f"Đã chạy {title.lower()} trên các trường phù hợp."
             ),
             "metrics": metrics,
-            "limitations": detail.get("analysis_limitations", []),
+            "limitations": list(dict.fromkeys(limitations)),
         }
     results.update(_analyze_hardware_topics(dataframe))
     return results
@@ -2770,18 +2785,6 @@ def _analyze_hardware_topics(
             ),
         ),
     }
-    row_texts = [
-        " ".join(
-            str(value)
-            for value in row
-            if value is not None
-            and not (
-                pd.api.types.is_scalar(value)
-                and bool(pd.isna(value))
-            )
-        )
-        for row in dataframe.itertuples(index=False, name=None)
-    ]
     results: dict[str, dict[str, Any]] = {}
 
     for domain, (title, pattern) in topic_patterns.items():
@@ -2792,8 +2795,13 @@ def _analyze_hardware_topics(
         ]
         matching_positions = [
             position
-            for position, row_text in enumerate(row_texts)
-            if pattern.search(row_text)
+            for position in range(len(dataframe.index))
+            if (
+                sensor_column is not None
+                and sensor_column in dataframe.columns
+                and not pd.isna(dataframe.iloc[position][sensor_column])
+                and pattern.search(str(dataframe.iloc[position][sensor_column]))
+            )
             or any(
                 not pd.isna(dataframe.iloc[position][column])
                 and bool(str(dataframe.iloc[position][column]).strip())
@@ -2860,8 +2868,9 @@ def _analyze_hardware_topics(
             "summary": summary,
             "metrics": metrics,
             "limitations": [
-                "Phân nhóm dựa trên tên trường và nhãn trong dữ liệu; "
-                "không gộp các số đo khác đơn vị hoặc suy diễn giá trị còn thiếu."
+                "Phân nhóm dựa trên tên trường hoặc nhãn cảm biến; giá trị "
+                "Component/Defect Type không được xem là số đo telemetry. "
+                "Không gộp các số đo khác đơn vị hoặc suy diễn giá trị còn thiếu."
             ],
         }
     return results
@@ -3172,6 +3181,11 @@ def _analyze_partial_hardware_dataset(
             "negative_values": {},
             "missing_columns": [],
         },
+        "analysis_scope": unified_analysis["analysis_scope"],
+        "metric_scope": unified_analysis["metric_scope"],
+        "confidence_assessment": unified_analysis[
+            "confidence_assessment"
+        ],
         "data_processing": {
             "rows_after_deduplication": dataset_quality["rows_used_for_analysis"],
             "rows_used_for_kpi": dataset_quality["rows_used_for_analysis"],
@@ -3221,6 +3235,72 @@ def _analyze_partial_hardware_dataset(
     return result
 
 
+def _apply_unified_manufacturing_scope(
+    kpis: dict[str, Any],
+    unified_analysis: dict[str, Any],
+) -> None:
+    quality = unified_analysis["data_quality"]
+    legacy_quality = dict(kpis.get("data_quality", {}))
+    legacy_quality.update({
+        "quality_score": quality["quality_score"],
+        "quality_status": quality["quality_status"],
+        "scoring_basis": quality["scoring_basis"],
+        "total_rows": quality["rows_read"],
+        "data_rows": max(0, quality["rows_read"] - quality["empty_rows"]),
+        "valid_rows": quality["valid_rows"],
+        "invalid_rows": quality["invalid_rows"],
+        "empty_rows": quality["empty_rows"],
+        "duplicate_rows": quality["duplicate_rows"],
+        "missing_values": quality["missing_values"],
+        "invalid_values": quality["invalid_values"],
+        "warnings": quality["warnings"],
+    })
+    kpis["data_quality"] = legacy_quality
+    kpis["analysis_scope"] = unified_analysis["analysis_scope"]
+    kpis["metric_scope"] = unified_analysis["metric_scope"]
+    kpis["confidence_assessment"] = unified_analysis[
+        "confidence_assessment"
+    ]
+
+    for metric_name, kpi_name in (
+        ("production", "total_production"),
+        ("defects", "total_defects"),
+        ("defect_rate", "defect_rate"),
+        ("downtime_minutes", "total_downtime"),
+        ("record_count", "record_count"),
+    ):
+        metric = unified_analysis["kpi_results"].get(metric_name)
+        if metric is not None:
+            kpis[kpi_name] = metric["value"]
+
+    production_scope = unified_analysis["metric_scope"]["production"]
+    kpis["average_production_per_record"] = (
+        round(
+            production_scope["value"] / production_scope["record_count"],
+            2,
+        )
+        if (
+            production_scope["value"] is not None
+            and production_scope["record_count"] > 0
+        )
+        else None
+    )
+
+    data_processing = dict(kpis.get("data_processing", {}))
+    data_processing["rows_used_for_kpi"] = (
+        unified_analysis["analysis_scope"]["eligible_records"]
+    )
+    data_processing["metric_record_counts"] = {
+        name: metric["record_count"]
+        for name, metric in unified_analysis["metric_scope"].items()
+    }
+    data_processing["metric_excluded_records"] = {
+        name: metric["excluded_records"]
+        for name, metric in unified_analysis["metric_scope"].items()
+    }
+    kpis["data_processing"] = data_processing
+
+
 def analyze_hardware_dataframe(
     dataframe: pd.DataFrame,
     *,
@@ -3244,6 +3324,12 @@ def analyze_hardware_dataframe(
     kpis = calculate_hardware_kpis(
         dataframe
     )
+    unified_analysis = orchestrate_manufacturing_analysis(
+        dataframe,
+        include_ai=False,
+        require_production=False,
+    )
+    _apply_unified_manufacturing_scope(kpis, unified_analysis)
     kpis["hardware_standards"] = detect_hardware_standards(dataframe)
     kpis["hardware_profile"] = profile_hardware_dataframe(dataframe)
 
@@ -3287,6 +3373,9 @@ def analyze_hardware_dataframe(
         "data_scope",
         "data_quality",
         "data_processing",
+        "analysis_scope",
+        "metric_scope",
+        "confidence_assessment",
     ):
         result[section] = kpis.get(
             section,
@@ -3294,6 +3383,9 @@ def analyze_hardware_dataframe(
                 "data_scope",
                 "data_quality",
                 "data_processing",
+                "analysis_scope",
+                "metric_scope",
+                "confidence_assessment",
             ) else [],
         )
 
@@ -3338,11 +3430,6 @@ def analyze_hardware_dataframe(
     else:
         result["ai_status"] = "available"
 
-    unified_analysis = orchestrate_manufacturing_analysis(
-        dataframe,
-        include_ai=False,
-        require_production=False,
-    )
     result["unified_analysis"] = unified_analysis
     result["evidence"] = unified_analysis["evidence_references"]
     result["dataset_classification"] = classification

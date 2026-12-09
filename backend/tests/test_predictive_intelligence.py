@@ -169,6 +169,8 @@ def test_predictive_analysis_reports_insufficient_history_without_ml():
     assert forecast["forecast"] == []
     assert forecast["model_type"] == "none"
     assert forecast["prediction_interval"]["status"] == "insufficient_data"
+    assert "15 kỳ hợp lệ" in forecast["reason_vi"]
+    assert forecast["requirements"]["observed_valid_observations"] == 10
     assert any("Cần ít nhất 15 ngày" in message for message in result["analysis_limitations"])
 
 

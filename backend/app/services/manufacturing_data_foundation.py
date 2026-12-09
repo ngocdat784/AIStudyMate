@@ -533,6 +533,16 @@ class ManufacturingRecord(BaseModel):
     source_row: int = Field(ge=2)
 
 
+def defect_event_value(record: ManufacturingRecord) -> float | None:
+    if record.defects is not None:
+        return float(record.defects)
+    if record.defective_units is not None:
+        return float(record.defective_units)
+    if (record.defect_type or record.defect or "").strip():
+        return 1.0
+    return None
+
+
 class ManufacturingDataQuality(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
