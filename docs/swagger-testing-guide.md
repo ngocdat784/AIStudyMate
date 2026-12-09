@@ -102,6 +102,14 @@ prerequisite; ví dụ yêu cầu GPU nhưng file chỉ có CPU sẽ ghi GPU là
 `insufficient_data`, không tự dựng kết quả. Kết quả AI (nếu được cấu hình)
 chỉ diễn giải các đầu ra xác định và quyết định routing đã ghi nhận.
 
+Với `/api/hardware/analyze`, frontend hiển thị thêm trạng thái đầy đủ, tính
+hợp lệ của giá trị và timestamp lỗi từ `hardware_profile.data_quality` và
+`file_profile.temporal`. Mỗi mục `measurement_normalizations` giữ thêm
+`source_record_id`, `sensor_raw` và `device_label` để đối chiếu phép đo với
+dòng nguồn. `ai_error_code` là mã lỗi Gemini (nếu backend nhận diện được),
+không phải HTTP status của endpoint HardwareAI; kết quả phân tích xác định
+vẫn được giữ khi phần diễn giải AI lỗi.
+
 ### Đọc phạm vi KPI, routing và evidence
 
 Với kết quả phân tích có `unified_analysis`, dùng các trường sau để đánh giá

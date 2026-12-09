@@ -406,12 +406,50 @@ type HardwareProfile = {
     source_column: string;
     source_row: number;
     device_id?: string | null;
+    source_record_id?: string | null;
+    sensor_raw?: string | null;
+    device_label?: string | null;
   }>;
   unit_mappings: Array<{
     source_column: string;
     source_unit: string;
     normalized_unit: string;
   }>;
+  data_quality?: {
+    status: string;
+    completeness?: {
+      status: string;
+      finding_count: number;
+      findings: Array<{
+        type: string;
+        source_column?: string;
+        count?: number;
+        source_rows?: number[];
+      }>;
+    };
+    validity?: {
+      status: string;
+      finding_count: number;
+      findings: Array<{
+        type: string;
+        severity?: string;
+        source_column?: string;
+        source_row?: number;
+        raw_value?: string | number | null;
+      }>;
+    };
+    temporal_integrity?: {
+      status: string;
+      invalid_timestamp_count: number;
+      findings: Array<{
+        type: string;
+        severity?: string;
+        source_column?: string;
+        source_row?: number;
+        raw_value?: string | number | null;
+      }>;
+    };
+  };
   row_count: number;
   raw_values_preserved: boolean;
 };
@@ -638,6 +676,15 @@ type HardwareResult = {
   domain_analyses?: Record<string, AvailableDomainAnalysis>;
   hardware_standards?: HardwareStandardsResult;
   hardware_profile?: HardwareProfile;
+  file_profile?: {
+    temporal?: {
+      has_timestamp: boolean;
+      timestamp_columns: string[];
+      timezone_status: string;
+      timestamped_observation_count: number;
+      invalid_timestamp_count: number;
+    };
+  };
   specialized_hardware_analysis?: SpecializedHardwareAnalysis | null;
   ingestion?: HardwareWorkbookIngestion;
   hardware_workbook_analysis?: HardwareWorkbookAnalysis;
@@ -646,6 +693,7 @@ type HardwareResult = {
   custom_prompt_used?: string;
   ai_status?: string;
   ai_error?: string;
+  ai_error_code?: number | null;
   analysis_history_id?: number | null;
   analysis_context?: {
     contract_version: string;
@@ -4552,6 +4600,101 @@ export default function Home() {
                       .join("; ")}
                   </p>
                 )}
+                {result.file_profile?.temporal?.has_timestamp && (
+                  <p>
+                    Thời gian:{" "}
+                    {result.file_profile.temporal.timestamp_columns.join(", ")} ·{" "}
+                    {result.file_profile.temporal.timestamped_observation_count}{" "}
+                    bản ghi có timestamp ·{" "}
+                    {result.file_profile.temporal.invalid_timestamp_count}{" "}
+                    timestamp không hợp lệ · múi giờ:{" "}
+                    {result.file_profile.temporal.timezone_status === "missing"
+                      ? "chưa có"
+                      : result.file_profile.temporal.timezone_status}
+                  </p>
+                )}
+                {result.hardware_profile.data_quality && (
+                  <>
+                    <h4>Kiểm tra chất lượng telemetry</h4>
+                    <p>
+                      {result.hardware_profile.data_quality.status}
+                      {result.hardware_profile.data_quality.completeness
+                        ? ` · Đầy đủ: ${result.hardware_profile.data_quality.completeness.status} (${result.hardware_profile.data_quality.completeness.finding_count} phát hiện)`
+                        : ""}
+                      {result.hardware_profile.data_quality.validity
+                        ? ` · Giá trị: ${result.hardware_profile.data_quality.validity.status} (${result.hardware_profile.data_quality.validity.finding_count} phát hiện)`
+                        : ""}
+                      {result.hardware_profile.data_quality.temporal_integrity
+                        ? ` · Thời gian: ${result.hardware_profile.data_quality.temporal_integrity.status} (${result.hardware_profile.data_quality.temporal_integrity.invalid_timestamp_count} timestamp lỗi)`
+                        : ""}
+                    </p>
+                    {(result.hardware_profile.data_quality.completeness
+                      ?.findings.length ?? 0) > 0 && (
+                      <>
+                        <h4>Trường còn thiếu</h4>
+                        <ul>
+                          {result.hardware_profile.data_quality.completeness?.findings.map(
+                            (finding, index) => (
+                              <li
+                                key={`completeness-${finding.source_column ?? "unknown"}-${index}`}
+                              >
+                                {finding.source_column ?? "Trường không rõ"}:{" "}
+                                {finding.count ?? 0} giá trị thiếu
+                                {finding.source_rows?.length
+                                  ? ` · dòng ${finding.source_rows.join(", ")}`
+                                  : ""}
+                              </li>
+                            )
+                          )}
+                        </ul>
+                      </>
+                    )}
+                    {(result.hardware_profile.data_quality.validity?.findings.length ??
+                      0) > 0 && (
+                      <>
+                        <h4>Giá trị cần kiểm tra</h4>
+                        <ul>
+                          {result.hardware_profile.data_quality.validity?.findings.map(
+                            (finding, index) => (
+                              <li
+                                key={`validity-${finding.source_row ?? "unknown"}-${index}`}
+                              >
+                                Dòng {finding.source_row ?? "—"},{" "}
+                                {finding.source_column ?? "trường không rõ"}:{" "}
+                                {String(finding.raw_value ?? "—")} ·{" "}
+                                {finding.type.replaceAll("_", " ")}
+                                {finding.severity
+                                  ? ` · ${finding.severity}`
+                                  : ""}
+                              </li>
+                            )
+                          )}
+                        </ul>
+                      </>
+                    )}
+                    {(result.hardware_profile.data_quality.temporal_integrity
+                      ?.invalid_timestamp_count ?? 0) > 0 && (
+                      <>
+                        <h4>Timestamp không hợp lệ</h4>
+                        <ul>
+                          {result.hardware_profile.data_quality.temporal_integrity?.findings
+                            .filter(
+                              (finding) => finding.type === "invalid_timestamp"
+                            )
+                            .map((finding, index) => (
+                              <li
+                                key={`timestamp-${finding.source_row ?? "unknown"}-${index}`}
+                              >
+                                Dòng {finding.source_row ?? "—"},{" "}
+                                {finding.source_column ?? "Timestamp"}:{" "}
+                                {String(finding.raw_value ?? "—")}
+                              </li>
+                            ))}
+                        </ul>
+                      </>
+                    )}
+                  </>
+                )}
                 {result.specialized_hardware_analysis?.analysis_routing && (
                   <>
                     <h4>Quyết định chọn analyzer</h4>
@@ -4594,7 +4737,17 @@ export default function Home() {
                           <li
                             key={`${measurement.source_row}-${measurement.source_column}-${index}`}
                           >
-                            Dòng {measurement.source_row}, {measurement.source_column}
+                            Dòng {measurement.source_row}
+                            {measurement.source_record_id
+                              ? ` · ${measurement.source_record_id}`
+                              : ""}
+                            {measurement.sensor_raw
+                              ? ` · ${measurement.sensor_raw}`
+                              : ""}
+                            {measurement.device_label
+                              ? ` · ${measurement.device_label}`
+                              : ""}
+                            , {measurement.source_column}
                             {measurement.device_id
                               ? ` · ${measurement.device_id}`
                               : ""}
@@ -5851,11 +6004,11 @@ export default function Home() {
                   <div className="ai-deep-badge">
                     <span className="ai-deep-status-dot" />
                     {result.ai_status === "temporarily_unavailable"
-                      ? "Gemini tạm thời không khả dụng"
+                      ? `Gemini tạm thời không khả dụng${result.ai_error_code ? ` (HTTP ${result.ai_error_code})` : ""}`
                       : result.ai_status === "not_configured"
                         ? "Gemini chưa cấu hình"
                         : result.ai_status === "error"
-                          ? "Lỗi dịch vụ AI"
+                          ? `Lỗi dịch vụ AI${result.ai_error_code ? ` (Gemini HTTP ${result.ai_error_code})` : ""}`
                           : "Gemini AI"}
                   </div>
                 </div>

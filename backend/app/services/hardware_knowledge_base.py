@@ -1040,6 +1040,14 @@ def profile_hardware_dataframe(
         ),
         None,
     )
+    source_record_id_column = next(
+        (
+            str(column)
+            for column in dataframe.columns
+            if _normalize_header(column) in {"record_id", "event_id"}
+        ),
+        None,
+    )
     for source, mapped_target in column_mapping.items():
         target = mapped_target.removeprefix("attributes.")
         attribute = attribute_metadata.get(target, {})
@@ -1120,6 +1128,33 @@ def profile_hardware_dataframe(
                     and not _is_missing_scalar(
                         dataframe.iloc[row_position][device_id_column]
                     )
+                    else None
+                ),
+                "source_record_id": (
+                    str(dataframe.iloc[row_position][source_record_id_column]).strip()
+                    if source_record_id_column
+                    and not _is_missing_scalar(
+                        dataframe.iloc[row_position][source_record_id_column]
+                    )
+                    else None
+                ),
+                "sensor_raw": (
+                    str(dataframe.iloc[row_position][sensor_column]).strip()
+                    if sensor_column
+                    and not _is_missing_scalar(
+                        dataframe.iloc[row_position][sensor_column]
+                    )
+                    else None
+                ),
+                "device_label": (
+                    str(dataframe.iloc[row_position][relationship_column]).strip()
+                    if relationship_column
+                    and not _is_missing_scalar(
+                        dataframe.iloc[row_position][relationship_column]
+                    )
+                    and str(
+                        dataframe.iloc[row_position][relationship_column]
+                    ).strip()
                     else None
                 ),
             })

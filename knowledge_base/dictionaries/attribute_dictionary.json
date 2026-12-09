@@ -55,6 +55,7 @@
     {"id": "gpu.hotspot_temperature", "label": "GPU hotspot temperature", "category": "gpu", "data_type": "number", "unit": "Cel"},
     {"id": "storage_temperature", "label": "Storage temperature", "category": "storage", "data_type": "number", "unit": "Cel"},
     {"id": "gpu.memory_clock", "label": "GPU memory clock", "category": "gpu", "data_type": "number", "unit": "Hz"},
+    {"id": "gpu.power_draw", "label": "Reported GPU power draw", "category": "gpu", "data_type": "number", "unit": "W"},
     {"id": "gpu.power_limit", "label": "GPU power limit", "category": "gpu", "data_type": "string"},
     {"id": "gpu.utilization", "label": "GPU utilization percentage", "category": "gpu", "data_type": "number", "unit": "percent"},
     {"id": "gpu.ray_tracing_support", "label": "GPU ray tracing support", "category": "gpu", "data_type": "string"},

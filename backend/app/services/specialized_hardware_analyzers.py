@@ -123,6 +123,7 @@ _DEFINITIONS = (
             "gpu.memory_clock": ("gpu memory clock", "vram clock", "video memory clock"),
             "gpu.utilization": ("gpu utilization", "graphics utilization", "gpu usage"),
             "gpu_temperature": ("gpu temperature", "gpu temp"),
+            "gpu.power_draw": ("gpu power", "gpu power draw", "gpu power consumption"),
             "gpu.power_limit": ("gpu power limit", "board power"),
             "gpu.benchmark_score": ("gpu benchmark score", "graphics benchmark score"),
             "gpu.frames_per_second": ("fps", "frames per second", "average fps"),
@@ -135,6 +136,7 @@ _DEFINITIONS = (
             "gpu.memory_clock": "frequency",
             "gpu.utilization": "percentage",
             "gpu_temperature": "temperature",
+            "gpu.power_draw": "power",
             "gpu.power_limit": "power",
         },
         "gpu",
@@ -1152,6 +1154,7 @@ def _run_anomaly_checks(
         check_range("gpu.utilization", minimum=0, maximum=100, required_unit="%", severity="error", rule_id="gpu_utilization_bounds", message="GPU utilization is outside 0-100%.")
         check_range("gpu_temperature", maximum=100, required_unit="Cel", severity="warning", rule_id="gpu_temperature_screen", message="GPU temperature exceeds the generic 100 C screening threshold.")
     elif analyzer_id == "memory":
+        check_range("memory.usage", minimum=0, maximum=100, required_unit="%", severity="error", rule_id="memory_usage_bounds", message="Memory usage is outside 0-100%.")
         check_range("memory.error_count", minimum=0, severity="error", rule_id="memory_error_count_nonnegative", message="Memory error count is negative.")
         check_range("memory.data_rate", minimum=0, severity="error", rule_id="memory_data_rate_nonnegative", message="Memory data rate is negative.")
         check_status(("memory.stability_status",), ("fail", "error", "unstable"), rule_id="memory_stability_failure", message="Source reports a failed or unstable memory test.", severity="error")
@@ -1165,6 +1168,7 @@ def _run_anomaly_checks(
                     "evidence": [item],
                 })
     elif analyzer_id == "storage":
+        check_range("storage.health_percent", minimum=0, maximum=100, required_unit="%", severity="error", rule_id="storage_health_percent_bounds", message="Reported storage health is outside 0-100%.")
         check_range("storage.percentage_used", minimum=0, maximum=100, required_unit="%", severity="error", rule_id="storage_wear_bounds", message="Storage percentage used is outside 0-100%.")
         check_range("storage.life_remaining_percent", minimum=10, required_unit="%", severity="warning", rule_id="storage_life_remaining_low", message="Reported storage life remaining is below 10%.")
         check_range("storage.available_spare", minimum=10, required_unit="%", severity="warning", rule_id="storage_available_spare_low", message="Available spare is below the generic 10% screening threshold.")

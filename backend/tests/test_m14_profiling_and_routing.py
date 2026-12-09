@@ -183,6 +183,68 @@ def test_memory_clock_sensor_routes_to_memory_analyzer() -> None:
     assert "memory" in analysis["analysis_routing"]["selected_analyzer_ids"]
 
 
+def test_memory_usage_and_storage_health_route_with_source_evidence() -> None:
+    content = _csv_content(
+        "Record ID;Sensor;Value;Unit;Device;Timestamp\n"
+        "HW-MEM-001;Memory Usage;115;%;DDR5 32 GB;2026-12-08T10:00:00\n"
+        "HW-GPU-001;GPU Power;175;W;NVIDIA RTX 4070;2026-12-08T10:01:00\n"
+        "HW-STO-001;Storage Health;-5;%;Samsung NVMe SSD;NOT_A_TIMESTAMP\n"
+    )
+
+    profile = profile_file("edge-cases.csv", content)
+    routing = route_analysis(profile)
+    frame = pd.read_csv(BytesIO(content), sep=";")
+    analysis = analyze_specialized_hardware(
+        frame,
+        hardware_profile=profile["hardware_profile"],
+        selected_analyzer_ids=set(routing["selected_analyzer_ids"]),
+    )
+
+    sensors = {
+        item["sensor_id"]: item
+        for item in profile["hardware_profile"]["recognized_sensors"]
+    }
+    assert sensors["memory_usage"]["domains"] == ["memory", "monitoring"]
+    assert sensors["storage_health_percent"]["domains"] == ["storage"]
+    assert sensors["gpu_power_draw"]["domains"] == [
+        "gpu_graphics",
+        "power_thermal",
+    ]
+    assert {"memory", "storage"} <= set(routing["selected_analyzer_ids"])
+    assert profile["temporal"]["invalid_timestamp_count"] == 1
+    normalization_by_row = {
+        item["source_row"]: item
+        for item in profile["hardware_profile"]["measurement_normalizations"]
+    }
+    assert normalization_by_row[2]["source_record_id"] == "HW-MEM-001"
+    assert normalization_by_row[2]["sensor_raw"] == "Memory Usage"
+    assert normalization_by_row[2]["device_label"] == "DDR5 32 GB"
+    assert normalization_by_row[3]["sensor_raw"] == "GPU Power"
+
+    analyzers = {
+        item["analyzer_id"]: item for item in analysis["analyzers"]
+    }
+    memory_finding = next(
+        item
+        for item in analyzers["memory"]["anomalies"]
+        if item["rule_id"] == "memory_usage_bounds"
+    )
+    storage_finding = next(
+        item
+        for item in analyzers["storage"]["anomalies"]
+        if item["rule_id"] == "storage_health_percent_bounds"
+    )
+    assert memory_finding["evidence"][0]["raw_value"] == 115
+    assert memory_finding["evidence"][0]["source_row"] == 2
+    assert storage_finding["evidence"][0]["raw_value"] == -5
+    assert storage_finding["evidence"][0]["source_row"] == 4
+    assert any(
+        item["attribute"] == "gpu.power_draw"
+        and item["raw_value"] == 175
+        for item in analyzers["gpu"]["evidence"]
+    )
+
+
 def test_xlsx_profile_counts_source_columns_and_empty_sheets() -> None:
     workbook = Workbook()
     worksheet = workbook.active

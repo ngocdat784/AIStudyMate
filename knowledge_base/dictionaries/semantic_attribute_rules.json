@@ -17,6 +17,13 @@
       "context_pattern": "\\b(gpu|graphics|nvidia|geforce|radeon|intel\\s+arc)\\b"
     },
     {
+      "id": "gpu_power_draw",
+      "aliases": ["GPU Power", "GPU Power Draw", "GPU Power Consumption"],
+      "target_attribute": "gpu.power_draw",
+      "unit_dimension": "power",
+      "context_pattern": "\\b(gpu|graphics|nvidia|geforce|radeon|intel\\s+arc)\\b"
+    },
+    {
       "id": "memory_temperature",
       "aliases": ["Memory Temp", "Memory Temperature", "RAM Temperature"],
       "target_attribute": "power_thermal.memory_temperature",
@@ -29,6 +36,20 @@
       "target_attribute": "power_thermal.storage_temperature",
       "unit_dimension": "temperature",
       "context_pattern": "\\b(storage|ssd|drive|disk|nvme)\\b"
+    },
+    {
+      "id": "memory_usage",
+      "aliases": ["Memory Usage", "Memory Utilization", "RAM Usage", "RAM Utilization"],
+      "target_attribute": "memory.usage",
+      "unit_dimension": "percentage",
+      "context_pattern": "\\b(memory|ram|dram|ddr[0-9])\\b"
+    },
+    {
+      "id": "storage_health_percent",
+      "aliases": ["Storage Health", "Storage Health Percent", "SMART Health", "SMART Health Percent", "Drive Health", "Drive Health Percent"],
+      "target_attribute": "storage.health_percent",
+      "unit_dimension": "percentage",
+      "context_pattern": "\\b(storage|ssd|drive|disk|nvme|smart)\\b"
     },
     {
       "id": "fan_speed",

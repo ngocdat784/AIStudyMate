@@ -99,6 +99,33 @@ class HardwareAnalysisTests(unittest.TestCase):
         self.assertIn("HTTP 503", result["custom_prompt_error"])
         self.assertIn("vẫn được giữ nguyên", result["custom_prompt_error"])
         self.assertEqual(result["ai_error"], result["custom_prompt_error"])
+        self.assertEqual(result["ai_error_code"], 503)
+
+    def test_hardware_ai_response_exposes_non_temporary_provider_status(self):
+        error = errors.APIError(
+            400,
+            {"error": {"message": "invalid request"}},
+        )
+        with (
+            patch.object(
+                hardware_service.settings,
+                "GEMINI_API_KEY",
+                "test-api-key",
+            ),
+            patch.object(
+                hardware_service,
+                "generate_custom_hardware_response",
+                side_effect=error,
+            ),
+        ):
+            result = hardware_service.generate_hardware_ai_response(
+                {"summary": "Inventory"},
+                "Phân tích inventory.",
+            )
+
+        self.assertEqual(result["ai_status"], "error")
+        self.assertEqual(result["ai_error_code"], 400)
+        self.assertIn("HTTP 400", result["custom_prompt_error"])
 
     def test_gemini_retry_retries_temporary_api_errors(self):
         response = Mock(output_text="ok")

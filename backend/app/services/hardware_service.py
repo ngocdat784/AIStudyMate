@@ -2584,8 +2584,13 @@ def generate_hardware_ai_response(
         else:
             ai_status = "error"
             message = (
-                "Không thể hoàn tất phần diễn giải AI; kết quả phân tích "
+                f"Gemini báo lỗi HTTP {status_code}; kết quả phân tích "
                 "xác định vẫn được giữ nguyên."
+                if status_code is not None
+                else (
+                    "Không thể hoàn tất phần diễn giải AI; kết quả phân tích "
+                    "xác định vẫn được giữ nguyên."
+                )
             )
 
         logger.warning(
@@ -2602,6 +2607,7 @@ def generate_hardware_ai_response(
             "custom_prompt_used": prompt_instruction,
             "custom_prompt_error": message,
             "ai_error": message,
+            "ai_error_code": status_code,
         }
 
     return {
