@@ -392,6 +392,7 @@ type HardwareProfile = {
     source_column: string;
     sensor_id: string;
     unit: string;
+    sensor_raw?: string;
     category?: string;
     domains?: string[];
     source_sheet?: string;
@@ -3914,7 +3915,7 @@ export default function Home() {
               <div>
 
                 <div className="result-label">
-                  HARDWARE ANALYSIS
+                  KẾT QUẢ PHÂN TÍCH
                 </div>
 
                 <h2>
@@ -3946,7 +3947,7 @@ export default function Home() {
               <div className="data-file">
 
                 <span>
-                  DATASET
+                  TỆP DỮ LIỆU
                 </span>
 
                 <strong>
@@ -4069,23 +4070,23 @@ export default function Home() {
                 <section className="dashboard-card" id="hardware-standards">
                   <div className="dashboard-card-header">
                     <div>
-                      <span>P0</span>
                       <h3>Chuẩn phần cứng nhận diện</h3>
                     </div>
-                    <p>
-                      {result.hardware_standards.detected_ids.join(" · ")}
-                    </p>
                   </div>
                   {result.hardware_standards.physical_hardware_focus.length > 0 && (
                     <p>
-                      Phần cứng vật lý:{" "}
-                      {result.hardware_standards.physical_hardware_focus.join(", ")}
+                      Nhận diện được:{" "}
+                      {result.hardware_standards.physical_hardware_focus
+                        .map(hardwareLabel)
+                        .join(", ")}
                     </p>
                   )}
                   {result.hardware_standards.firmware_focus.length > 0 && (
                     <p>
-                      Firmware/cấu hình:{" "}
-                      {result.hardware_standards.firmware_focus.join(", ")}
+                      Firmware và cấu hình:{" "}
+                      {result.hardware_standards.firmware_focus
+                        .map(hardwareLabel)
+                        .join(", ")}
                     </p>
                   )}
                   <ul>
@@ -4093,15 +4094,13 @@ export default function Home() {
                       <li key={standard.id}>
                         <strong>{standard.name}</strong>{" "}
                         — {standard.full_name}
-                        {standard.matched_aliases.length > 0 &&
-                          ` (nhận diện qua: ${standard.matched_aliases.join(", ")})`}
-                        {" · "}
+                        {" · Nguồn: "}
                         <a
                           href={standard.source.url}
                           target="_blank"
                           rel="noreferrer"
                         >
-                          {standard.source.name}
+                          {standard.source.name.replace(/ Standards?$/i, "")}
                         </a>
                       </li>
                     ))}
@@ -4564,68 +4563,137 @@ export default function Home() {
               <section className="dashboard-card" id="hardware-knowledge-profile">
                 <div className="dashboard-card-header">
                   <div>
-                    <span>KB</span>
                     <h3>Cấu trúc dữ liệu phần cứng</h3>
                   </div>
-                  <p>
-                    {result.hardware_profile.row_count} dòng · schema{" "}
-                    {result.hardware_profile.schema_version}
-                  </p>
+                  <p>{result.hardware_profile.row_count} dòng dữ liệu</p>
                 </div>
                 {result.hardware_profile.hardware_categories.length > 0 && (
                   <p>
-                    Nhóm nhận diện:{" "}
-                    {result.hardware_profile.hardware_categories.join(", ")}
-                  </p>
-                )}
-                {result.hardware_profile.unit_mappings.length > 0 && (
-                  <p>
-                    Đơn vị chuẩn hóa nhãn:{" "}
-                    {result.hardware_profile.unit_mappings
-                      .map(
-                        (unit) =>
-                          `${unit.source_column}: ${unit.source_unit} → ${unit.normalized_unit}`
-                      )
-                      .join("; ")}
+                    Nhóm dữ liệu:{" "}
+                    {result.hardware_profile.hardware_categories
+                      .map(hardwareLabel)
+                      .join(", ")}
                   </p>
                 )}
                 {result.hardware_profile.recognized_sensors.length > 0 && (
                   <p>
-                    Cảm biến nhận diện:{" "}
-                    {result.hardware_profile.recognized_sensors
-                      .map(
-                        (sensor) =>
-                          `${sensor.source_sheet ? `${sensor.source_sheet} · ` : ""}${sensor.sensor_name ?? sensor.source_column} → ${sensor.sensor_id} (${sensor.unit})${sensor.domains?.length ? ` · ${sensor.domains.join(" + ")}` : ""}`
-                      )
-                      .join("; ")}
+                    Đã nhận diện{" "}
+                    {result.hardware_profile.recognized_sensors.length} loại
+                    cảm biến.
                   </p>
                 )}
+                <details>
+                  <summary>Chi tiết cảm biến và cấu trúc trường</summary>
+                  {result.hardware_profile.recognized_sensors.length > 0 && (
+                    <p>
+                      Cảm biến:{" "}
+                      {result.hardware_profile.recognized_sensors
+                        .map((sensor) => {
+                          const domains = sensor.domains
+                            ?.map(hardwareLabel)
+                            .join(", ");
+                          return `${sensor.sensor_raw ?? sensor.sensor_name ?? sensor.sensor_id} (${unitLabel(sensor.unit)})${domains ? ` · ${domains}` : ""}`;
+                        })
+                        .join("; ")}
+                    </p>
+                  )}
+                  {result.hardware_profile.unit_mappings.length > 0 && (
+                    <p>
+                      Đơn vị được chuẩn hóa:{" "}
+                      {Array.from(
+                        new Set(
+                          result.hardware_profile.unit_mappings
+                            .filter(
+                              (unit) =>
+                                unit.source_unit.toLocaleLowerCase() !==
+                                unit.normalized_unit.toLocaleLowerCase()
+                            )
+                            .map(
+                              (unit) =>
+                                `${unit.source_unit} thành ${unitLabel(unit.normalized_unit)}`
+                            )
+                        )
+                      ).join(", ") || "Không cần chuyển đổi thêm."}
+                    </p>
+                  )}
+                  <p>
+                    Các trường thuộc nhóm:{" "}
+                    {result.hardware_profile.hardware_categories
+                      .map(hardwareLabel)
+                      .join(", ") || "chưa xác định"}
+                  </p>
+                  <p>
+                    Cột trong tệp:{" "}
+                    {result.hardware_profile.raw_columns.join(", ") || "không có"}
+                  </p>
+                  {Object.keys(result.hardware_profile.column_mapping).length > 0 && (
+                    <>
+                      <h4>Ánh xạ trường</h4>
+                      <ul>
+                        {Object.entries(result.hardware_profile.column_mapping).map(
+                          ([source, target]) => (
+                            <li key={source}>
+                              {source} → {hardwareLabel(target)}
+                            </li>
+                          )
+                        )}
+                      </ul>
+                    </>
+                  )}
+                  {result.hardware_profile.unknown_fields.length > 0 && (
+                    <>
+                      <h4>Trường chưa được nhận diện</h4>
+                      <ul>
+                        {result.hardware_profile.unknown_fields.map((field) => (
+                          <li key={field.source_column}>
+                            {field.source_column}
+                            {field.inferred_type
+                              ? ` · kiểu ${
+                                  field.inferred_type === "string"
+                                    ? "văn bản"
+                                    : field.inferred_type === "number"
+                                      ? "số"
+                                      : field.inferred_type
+                                }`
+                              : ""}
+                            {field.inferred_meaning
+                              ? ` · ${
+                                  field.inferred_meaning.startsWith("Identifier")
+                                    ? "Trường định danh; ý nghĩa cụ thể chưa được xác nhận."
+                                    : field.inferred_meaning
+                                }`
+                              : ""}
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
+                </details>
                 {result.file_profile?.temporal?.has_timestamp && (
                   <p>
-                    Thời gian:{" "}
+                    Thời gian ghi nhận:{" "}
                     {result.file_profile.temporal.timestamp_columns.join(", ")} ·{" "}
-                    {result.file_profile.temporal.timestamped_observation_count}{" "}
-                    bản ghi có timestamp ·{" "}
-                    {result.file_profile.temporal.invalid_timestamp_count}{" "}
-                    timestamp không hợp lệ · múi giờ:{" "}
+                    {result.file_profile.temporal.timestamped_observation_count}/
+                    {result.hardware_profile.row_count} dòng có thời điểm ·{" "}
+                    {result.file_profile.temporal.invalid_timestamp_count} giá trị
+                    thời gian không hợp lệ
                     {result.file_profile.temporal.timezone_status === "missing"
-                      ? "chưa có"
-                      : result.file_profile.temporal.timezone_status}
+                      ? " · chưa có thông tin múi giờ"
+                      : ""}
                   </p>
                 )}
                 {result.hardware_profile.data_quality && (
                   <>
-                    <h4>Kiểm tra chất lượng telemetry</h4>
+                    <h4>Chất lượng dữ liệu</h4>
                     <p>
-                      {result.hardware_profile.data_quality.status}
+                      {QUALITY_STATUS_LABELS[
+                        result.hardware_profile.data_quality.status
+                      ] ?? "Chưa đánh giá"}
                       {result.hardware_profile.data_quality.completeness
-                        ? ` · Đầy đủ: ${result.hardware_profile.data_quality.completeness.status} (${result.hardware_profile.data_quality.completeness.finding_count} phát hiện)`
+                        ? ` · Đầy đủ: ${QUALITY_STATUS_LABELS[result.hardware_profile.data_quality.completeness.status] ?? "Chưa đánh giá"}`
                         : ""}
                       {result.hardware_profile.data_quality.validity
-                        ? ` · Giá trị: ${result.hardware_profile.data_quality.validity.status} (${result.hardware_profile.data_quality.validity.finding_count} phát hiện)`
-                        : ""}
-                      {result.hardware_profile.data_quality.temporal_integrity
-                        ? ` · Thời gian: ${result.hardware_profile.data_quality.temporal_integrity.status} (${result.hardware_profile.data_quality.temporal_integrity.invalid_timestamp_count} timestamp lỗi)`
+                        ? ` · Giá trị: ${QUALITY_STATUS_LABELS[result.hardware_profile.data_quality.validity.status] ?? "Chưa đánh giá"}`
                         : ""}
                     </p>
                     {(result.hardware_profile.data_quality.completeness
@@ -4641,7 +4709,7 @@ export default function Home() {
                                 {finding.source_column ?? "Trường không rõ"}:{" "}
                                 {finding.count ?? 0} giá trị thiếu
                                 {finding.source_rows?.length
-                                  ? ` · dòng ${finding.source_rows.join(", ")}`
+                                  ? ` (dòng ${finding.source_rows.join(", ")})`
                                   : ""}
                               </li>
                             )
@@ -4660,11 +4728,13 @@ export default function Home() {
                                 key={`validity-${finding.source_row ?? "unknown"}-${index}`}
                               >
                                 Dòng {finding.source_row ?? "—"},{" "}
-                                {finding.source_column ?? "trường không rõ"}:{" "}
-                                {String(finding.raw_value ?? "—")} ·{" "}
-                                {finding.type.replaceAll("_", " ")}
+                                {hardwareLabel(finding.source_column ?? "Giá trị")}:{" "}
+                                {String(finding.raw_value ?? "—")}{" "}
+                                {finding.type === "percentage_out_of_range"
+                                  ? "nằm ngoài khoảng 0–100%"
+                                  : finding.type.replaceAll("_", " ")}
                                 {finding.severity
-                                  ? ` · ${finding.severity}`
+                                  ? ` · ${finding.severity === "error" ? "Lỗi" : "Cần kiểm tra"}`
                                   : ""}
                               </li>
                             )
@@ -4675,7 +4745,7 @@ export default function Home() {
                     {(result.hardware_profile.data_quality.temporal_integrity
                       ?.invalid_timestamp_count ?? 0) > 0 && (
                       <>
-                        <h4>Timestamp không hợp lệ</h4>
+                        <h4>Thời điểm không hợp lệ</h4>
                         <ul>
                           {result.hardware_profile.data_quality.temporal_integrity?.findings
                             .filter(
@@ -4696,40 +4766,37 @@ export default function Home() {
                   </>
                 )}
                 {result.specialized_hardware_analysis?.analysis_routing && (
-                  <>
-                    <h4>Quyết định chọn analyzer</h4>
-                    <p>
-                      Được chọn:{" "}
-                      {result.specialized_hardware_analysis.analysis_routing
-                        .selected_analyzer_ids.join(", ") || "không có"}{" "}
-                      · Đã thực thi:{" "}
-                      {result.specialized_hardware_analysis.executed_analyzer_ids?.join(
-                        ", "
-                      ) || "không có"}
-                    </p>
+                  <details>
+                    <summary>
+                      Đã chạy{" "}
+                      {result.specialized_hardware_analysis.executed_analyzer_ids
+                        ?.length ?? 0}{" "}
+                      nhóm phân tích
+                    </summary>
                     <ul>
-                      {result.specialized_hardware_analysis.analysis_routing.decisions.map(
-                        (decision) => (
+                      {result.specialized_hardware_analysis.analysis_routing.decisions
+                        .filter((decision) => decision.status === "selected")
+                        .map((decision) => (
                           <li key={decision.analyzer_id}>
                             <strong>
-                              {decision.analyzer_id} · {decision.status}
+                              {hardwareLabel(decision.analyzer_id)}
                             </strong>
-                            : {decision.explanation}
-                            {decision.matched_fields.length > 0 &&
-                              ` Matched: ${decision.matched_fields.join(", ")}.`}
+                            {decision.matched_fields.length > 0
+                              ? `: ${decision.matched_fields
+                                  .map(hardwareLabel)
+                                  .join(", ")}`
+                              : ""}
                           </li>
-                        )
-                      )}
+                        ))}
                     </ul>
-                  </>
+                  </details>
                 )}
                 {(result.hardware_profile.measurement_normalizations?.length ??
                   0) > 0 && (
-                  <>
-                    <h4>
-                      Đơn vị và giá trị đo gốc (
-                      {result.hardware_profile.measurement_normalizations?.length ?? 0})
-                    </h4>
+                  <details>
+                    <summary>
+                      Giá trị đo ({result.hardware_profile.measurement_normalizations?.length ?? 0})
+                    </summary>
                     <ul>
                       {result.hardware_profile.measurement_normalizations
                         ?.slice(0, 20)
@@ -4747,69 +4814,17 @@ export default function Home() {
                             {measurement.device_label
                               ? ` · ${measurement.device_label}`
                               : ""}
-                            , {measurement.source_column}
-                            {measurement.device_id
-                              ? ` · ${measurement.device_id}`
-                              : ""}
-                            : {String(measurement.raw_value ?? "—")}{" "}
-                            {measurement.raw_unit ?? ""}
-                            {" → "}
-                            {measurement.normalized_value === null
-                              ? "chưa chuẩn hóa"
-                              : `${measurement.normalized_value} ${measurement.normalized_unit ?? ""}`}
-                            {measurement.unit_dimension
-                              ? ` (${measurement.unit_dimension})`
-                              : ""}
+                            : {formatMeasurementValue(measurement)}
                           </li>
                         ))}
                     </ul>
                     {(result.hardware_profile.measurement_normalizations?.length ??
                       0) > 20 && (
                       <p>
-                        Chỉ hiển thị 20/{result.hardware_profile.measurement_normalizations?.length ?? 0}{" "}
-                        quan sát; dữ liệu gốc đầy đủ vẫn được giữ trong response.
+                        Hiển thị 20 giá trị đầu tiên. Dữ liệu đầy đủ vẫn có trong kết quả.
                       </p>
                     )}
-                  </>
-                )}
-                <p>
-                  Cột gốc được giữ nguyên:{" "}
-                  {result.hardware_profile.raw_columns.join(", ") || "không có"}
-                </p>
-                {Object.keys(result.hardware_profile.column_mapping).length > 0 && (
-                  <>
-                    <h4>Ánh xạ trường đã biết</h4>
-                    <ul>
-                      {Object.entries(result.hardware_profile.column_mapping).map(
-                        ([source, target]) => (
-                          <li key={source}>
-                            <code>{source}</code> → <code>{target}</code>
-                          </li>
-                        )
-                      )}
-                    </ul>
-                  </>
-                )}
-                {result.hardware_profile.unknown_fields.length > 0 && (
-                  <>
-                    <h4>Trường chưa có trong từ điển (được giữ lại)</h4>
-                    <ul>
-                      {result.hardware_profile.unknown_fields.map((field) => (
-                        <li key={field.source_column}>
-                          <code>{field.source_column}</code>
-                          {field.inferred_category
-                            ? ` — nhóm gợi ý: ${field.inferred_category}`
-                            : " — chưa xác định nhóm"}
-                          {field.inferred_type
-                            ? ` · kiểu dữ liệu: ${field.inferred_type}`
-                            : ""}
-                          {field.inferred_meaning
-                            ? ` · ${field.inferred_meaning}`
-                            : ""}
-                        </li>
-                      ))}
-                    </ul>
-                  </>
+                  </details>
                 )}
               </section>
             )}
@@ -4818,20 +4833,33 @@ export default function Home() {
               <section className="dashboard-card" id="dataset-classification">
                 <div className="dashboard-card-header">
                   <div>
-                    <span>00</span>
                     <h3>Nhận diện dữ liệu</h3>
                   </div>
                   <p>
                     {result.dataset_classification.domain === "unrecognized"
                       ? "Chưa xác định lĩnh vực"
-                      : result.dataset_classification.domains.join(" · ")}
+                      : result.dataset_classification.domains
+                          .map(hardwareLabel)
+                          .join(", ")}
                   </p>
                 </div>
                 <p>
-                  Các trường được nhận diện:{" "}
-                  {result.dataset_classification.recognized_fields.join(", ") ||
-                    "chưa có"}
+                  Đã nhận diện{" "}
+                  {result.dataset_classification.recognized_fields.length}{" "}
+                  trường dữ liệu.
                 </p>
+                {result.dataset_classification.recognized_fields.length > 0 && (
+                  <details>
+                    <summary>Xem các trường đã nhận diện</summary>
+                    <ul>
+                      {result.dataset_classification.recognized_fields.map(
+                        (field) => (
+                          <li key={field}>{hardwareLabel(field)}</li>
+                        )
+                      )}
+                    </ul>
+                  </details>
+                )}
                 {Object.values(result.dataset_classification.analyses).some(
                   (analysis) => analysis.ready
                 ) && (
@@ -4842,10 +4870,9 @@ export default function Home() {
                       .filter(([, analysis]) => analysis.ready)
                       .map(([name, analysis]) => (
                         <li key={name}>
-                          {analysis.label}: sẵn sàng
-                          {analysis.matched_fields.length > 0
-                            ? ` (${analysis.matched_fields.join(", ")})`
-                            : ""}
+                          {name === "general"
+                            ? "Phân tích tổng quát"
+                            : analysis.label}
                         </li>
                       ))}
                   </ul>
@@ -4862,33 +4889,54 @@ export default function Home() {
                   >
                     <div className="dashboard-card-header">
                       <div>
-                        <span>+</span>
                         <h3>{analysis.title}</h3>
                       </div>
-                      <p>
-                        {result.dataset_classification?.analyses[domain]
-                          ?.matched_fields.join(", ")}
-                      </p>
                     </div>
-                    <p>{analysis.summary}</p>
+                    <p>
+                      {analysis.metrics.matched_records?.value ?? 0} bản ghi
+                      {analysis.metrics.numeric_readings
+                        ? ` · ${analysis.metrics.numeric_readings.value} giá trị đo dạng số`
+                        : ""}
+                    </p>
                     {Object.keys(analysis.metrics).length > 0 && (
                       <div className="kpi-grid">
                         {Object.entries(analysis.metrics).map(
                           ([name, metric]) => (
                             <div className="kpi-card" key={name}>
-                              <div className="kpi-label">{name}</div>
+                              <div className="kpi-label">
+                                {({
+                                  matched_records: "Bản ghi",
+                                  unique_sensors: "Cảm biến",
+                                  numeric_readings: "Giá trị dạng số",
+                                  observed_units: "Đơn vị khác nhau",
+                                } as Record<string, string>)[name] ?? hardwareLabel(name)}
+                              </div>
                               <div className="kpi-value">
                                 {typeof metric.value === "number"
                                   ? metric.value.toLocaleString("vi-VN")
                                   : metric.value}
                               </div>
-                              <span className="kpi-unit">{metric.unit}</span>
+                              <span className="kpi-unit">
+                                {({
+                                  records: "bản ghi",
+                                  sensors: "cảm biến",
+                                  readings: "giá trị",
+                                  "unit types": "loại đơn vị",
+                                } as Record<string, string>)[metric.unit] ?? metric.unit}
+                              </span>
                             </div>
                           )
                         )}
                       </div>
                     )}
-                    {analysis.limitations.length > 0 && (
+                    {![
+                      "cpu",
+                      "gpu",
+                      "memory",
+                      "storage",
+                      "power_thermal",
+                      "telemetry",
+                    ].includes(domain) && analysis.limitations.length > 0 && (
                       <ul>
                         {analysis.limitations.slice(0, 5).map((limitation) => (
                           <li key={limitation}>{limitation}</li>
@@ -5042,7 +5090,7 @@ export default function Home() {
                 >
                   {exportingFormat === "pdf"
                     ? "Đang tạo PDF..."
-                    : "Export PDF"}
+                    : "Tải PDF"}
                 </button>
                 <button
                   type="button"
@@ -5060,7 +5108,7 @@ export default function Home() {
                 >
                   {exportingFormat === "xlsx"
                     ? "Đang tạo Excel..."
-                    : "Export Excel"}
+                    : "Tải Excel"}
                 </button>
               </div>
               {exportError && (
@@ -5071,16 +5119,18 @@ export default function Home() {
               )}
             </section>
 
-            <section
-              className="dashboard-card model-comparison-card"
-              id="model-comparison"
-            >
+            {(comparisonModels.length >= 2 ||
+              hardwareModelColumns.length > 0 ||
+              comparison !== null) && (
+              <section
+                className="dashboard-card model-comparison-card"
+                id="model-comparison"
+              >
               <div className="dashboard-card-header">
                 <div>
-                  <span>02</span>
-                  <h3>So sánh model</h3>
+                  <h3>So sánh thiết bị</h3>
                 </div>
-                <p>So sánh KPI sản xuất hoặc thông số inventory</p>
+                <p>Đối chiếu chỉ số hoặc thông số thiết bị</p>
               </div>
 
               {comparisonModels.length < 2 &&
@@ -5470,7 +5520,8 @@ export default function Home() {
                   </>
                 )
               )}
-            </section>
+              </section>
+            )}
 
 
             {/* -------------------------------- */}
@@ -5819,25 +5870,20 @@ export default function Home() {
             {/* AI Insights */}
             {/* -------------------------------- */}
 
-            {(result.insights.length > 0 || result.warnings.length > 0) && (
+            {((result.insights.length > 0 && !isHardwareAnalysis) ||
+              result.warnings.length > 0) && (
               <section className="ai-grid">
-                {result.insights.length > 0 && (
+                {result.insights.length > 0 && !isHardwareAnalysis && (
                   <AISection
-                    number="10"
-                    title={
-                      isHardwareAnalysis
-                        ? "Tóm tắt phân tích phần cứng"
-                        : "AI Insights"
-                    }
+                    title="Nhận định"
                     items={result.insights}
                     className="insights"
                   />
                 )}
                 {result.warnings.length > 0 && (
                   <AISection
-                    number="11"
-                    title="Warnings"
-                    items={result.warnings}
+                    title="Cảnh báo và giới hạn"
+                    items={result.warnings.map(formatHardwareWarning)}
                     className="warnings"
                   />
                 )}
@@ -5852,8 +5898,7 @@ export default function Home() {
 
             {result.recommendations.length > 0 && (
               <AISection
-                number="12"
-                title="AI Recommendations"
+                title="Khuyến nghị"
                 items={result.recommendations}
                 className="recommendations"
               />
@@ -5869,7 +5914,7 @@ export default function Home() {
               <div className="ai-deep-header">
                 <div>
                   <div className="result-label">
-                    AI DEEP ANALYSIS
+                    PHÂN TÍCH CHUYÊN SÂU
                   </div>
 
                   <h2>
@@ -5884,7 +5929,7 @@ export default function Home() {
 
                 <div className="ai-deep-badge">
                   <span className="ai-deep-status-dot" />
-                  Gemini AI
+                  Nhận định tự động
                 </div>
               </div>
 
@@ -5985,37 +6030,35 @@ export default function Home() {
                     <div className="result-label">
                       {result.custom_prompt_used &&
                       result.custom_prompt_used !== customPrompt.trim()
-                        ? "PHÂN TÍCH AI PHẦN CỨNG"
-                        : "PHẢN HỒI THEO PROMPT RIÊNG"}
+                        ? "NHẬN ĐỊNH PHẦN CỨNG"
+                        : "PHÂN TÍCH THEO YÊU CẦU"}
                     </div>
                     <h2>
                       {result.custom_prompt_used &&
                       result.custom_prompt_used !== customPrompt.trim()
-                        ? "Phân tích inventory phần cứng"
+                        ? "Tổng quan phần cứng"
                         : "Phân tích theo yêu cầu của bạn"}
                     </h2>
                     <p>
                       {result.custom_prompt_used &&
                       result.custom_prompt_used !== customPrompt.trim()
-                        ? "Gemini dùng hướng dẫn phân tích inventory mặc định."
+                        ? "Tổng hợp dựa trên dữ liệu và các phép đo trong tệp."
                         : result.custom_prompt_used ?? customPrompt}
                     </p>
                   </div>
                   <div className="ai-deep-badge">
                     <span className="ai-deep-status-dot" />
                     {result.ai_status === "temporarily_unavailable"
-                      ? `Gemini tạm thời không khả dụng${result.ai_error_code ? ` (HTTP ${result.ai_error_code})` : ""}`
+                      ? `Dịch vụ nhận định đang bận${result.ai_error_code ? ` (${result.ai_error_code})` : ""}`
                       : result.ai_status === "not_configured"
-                        ? "Gemini chưa cấu hình"
+                        ? "Chưa cấu hình dịch vụ nhận định"
                         : result.ai_status === "error"
-                          ? `Lỗi dịch vụ AI${result.ai_error_code ? ` (Gemini HTTP ${result.ai_error_code})` : ""}`
-                          : "Gemini AI"}
+                          ? `Không tạo được nhận định${result.ai_error_code ? ` (${result.ai_error_code})` : ""}`
+                          : "Đã tạo nhận định"}
                   </div>
                 </div>
                 {result.custom_prompt_response ? (
-                  <p style={{ whiteSpace: "pre-wrap" }}>
-                    {result.custom_prompt_response}
-                  </p>
+                  <AIResponseText>{result.custom_prompt_response}</AIResponseText>
                 ) : (
                   <p className="error-box">
                     {result.custom_prompt_error}
@@ -6033,7 +6076,7 @@ export default function Home() {
             <div className="dashboard-footer">
 
               <span>
-                Generated by HardwareAI
+                Báo cáo tạo bởi HardwareAI
               </span>
 
               <button
@@ -6045,7 +6088,7 @@ export default function Home() {
                   })
                 }
               >
-                Analyze another dataset ↑
+                Phân tích tệp khác
               </button>
 
             </div>
@@ -7327,12 +7370,10 @@ function PerformanceTable({
 /* -------------------------------- */
 
 function AISection({
-  number,
   title,
   items,
   className,
 }: {
-  number: string;
   title: string;
   items: string[];
   className: string;
@@ -7345,11 +7386,6 @@ function AISection({
       <div className="dashboard-card-header">
 
         <div>
-
-          <span>
-            {number}
-          </span>
-
           <h3>
             {title}
           </h3>
@@ -7372,15 +7408,8 @@ function AISection({
 
               <div
                 className="ai-item"
-                key={index}
+                key={`${index}-${item}`}
               >
-
-                <span>
-                  {String(
-                    index + 1
-                  ).padStart(2, "0")}
-                </span>
-
                 <p>
                   <AIText>{item}</AIText>
                 </p>
@@ -8036,6 +8065,252 @@ function normalizeAIText(value: string) {
   return text;
 }
 
+const HARDWARE_DOMAIN_LABELS: Record<string, string> = {
+  cpu: "Bộ xử lý",
+  cpu_processor: "Bộ xử lý",
+  gpu: "Đồ họa",
+  gpu_graphics: "Đồ họa",
+  memory: "Bộ nhớ",
+  storage: "Lưu trữ",
+  power_thermal: "Nguồn và nhiệt",
+  monitoring: "Giám sát",
+  monitoring_telemetry: "Dữ liệu cảm biến",
+  connectivity: "Kết nối",
+  firmware: "Firmware",
+  diagnostic: "Chẩn đoán",
+  performance: "Hiệu năng",
+  production: "Sản xuất",
+  quality: "Chất lượng",
+  hardware: "Phần cứng",
+  ddr5: "DDR5",
+  dram: "DRAM",
+  system_memory: "Bộ nhớ hệ thống",
+  gpu_memory: "Bộ nhớ đồ họa",
+};
+
+const HARDWARE_FIELD_LABELS: Record<string, string> = {
+  "attributes.hardware.device_label": "Tên thiết bị",
+  "attributes.sensor.reading_unit": "Đơn vị đo",
+  "attributes.sensor.timestamp": "Thời điểm đo",
+  "attributes.sensor_name": "Tên cảm biến",
+  "attributes.sensor_value": "Giá trị đo",
+  "cpu.core_voltage_reported": "Điện áp lõi CPU",
+  "cpu.package_temperature": "Nhiệt độ CPU",
+  cpu_temperature: "Nhiệt độ CPU",
+  gpu_temperature: "Nhiệt độ GPU",
+  "gpu.power_draw": "Công suất GPU",
+  "gpu.vram_used": "Bộ nhớ đồ họa đã dùng",
+  "memory.frequency": "Xung nhịp bộ nhớ",
+  "memory.usage": "Mức sử dụng bộ nhớ",
+  "storage.health_percent": "Sức khỏe ổ lưu trữ",
+  storage_temperature: "Nhiệt độ ổ lưu trữ",
+  "power_thermal.fan_speed": "Tốc độ quạt",
+};
+
+const QUALITY_STATUS_LABELS: Record<string, string> = {
+  passed: "Đạt",
+  issues_detected: "Có mục cần xem lại",
+  not_evaluated: "Chưa đánh giá",
+  not_assessed: "Chưa đánh giá",
+};
+
+function hardwareLabel(value: string): string {
+  return (
+    HARDWARE_FIELD_LABELS[value] ??
+    HARDWARE_DOMAIN_LABELS[value] ??
+    value
+      .replace(/^attributes\./, "")
+      .replace(/[._]/g, " ")
+      .replace(/\b\w/g, (letter) => letter.toLocaleUpperCase("vi-VN"))
+  );
+}
+
+function formatHardwareWarning(value: string): string {
+  if (value.startsWith("Phân nhóm dựa trên tên trường hoặc nhãn cảm biến;")) {
+    return "Các chỉ số được phân loại theo tên trường và nhãn cảm biến. Giá trị thiếu không được tự suy đoán và các phép đo khác đơn vị không được gộp chung.";
+  }
+  return value;
+}
+
+function unitLabel(unit: string | null | undefined): string {
+  if (!unit) return "";
+  const labels: Record<string, string> = {
+    Cel: "°C",
+    degC: "°C",
+    "deg C": "°C",
+    GiBy: "GiB",
+    By: "B",
+    "1": "không thứ nguyên",
+  };
+  return labels[unit] ?? unit;
+}
+
+function formatMeasurementValue(measurement: {
+  raw_value: string | number | null;
+  raw_unit: string | null;
+  normalized_value: number | null;
+  normalized_unit: string | null;
+  unit_dimension: string | null;
+}): string {
+  const rawNumber = Number(measurement.raw_value);
+  const rawValue = Number.isFinite(rawNumber)
+    ? rawNumber.toLocaleString("vi-VN", { maximumFractionDigits: 6 })
+    : String(measurement.raw_value ?? "—");
+  const rawUnit =
+    measurement.unit_dimension === "temperature"
+      ? "°C"
+      : unitLabel(measurement.raw_unit);
+  const rawText = [rawValue, rawUnit]
+    .filter(Boolean)
+    .join(" ");
+
+  if (measurement.normalized_value === null) return rawText;
+
+  let value = measurement.normalized_value;
+  let unit = unitLabel(measurement.normalized_unit);
+  if (measurement.unit_dimension === "frequency" && unit === "Hz") {
+    value /= 1_000_000;
+    unit = "MHz";
+  } else if (measurement.unit_dimension === "information" && unit === "B") {
+    if (value >= 1024 ** 3) {
+      value /= 1024 ** 3;
+      unit = "GiB";
+    } else if (value >= 1024 ** 2) {
+      value /= 1024 ** 2;
+      unit = "MiB";
+    } else if (value >= 1024) {
+      value /= 1024;
+      unit = "KiB";
+    }
+  }
+  const normalizedText = [
+    value.toLocaleString("vi-VN", { maximumFractionDigits: 6 }),
+    unit,
+  ]
+    .filter(Boolean)
+    .join(" ");
+  return rawText === normalizedText
+    ? rawText
+    : `${rawText} (chuẩn hóa: ${normalizedText})`;
+}
+
+function renderInlineMarkdown(value: string) {
+  const cleanValue = value
+    .replace(/\[knowledge_id:\s*`?([^`\]]+)`?\]/gi, "Nguồn: $1")
+    .replace(/\[([Ee]\d+)\]/g, "$1");
+  const parts = cleanValue.split(
+    /(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*|\[(?:E|e)\d+\]|\[[^\]]+\]\(https?:\/\/[^)]+\))/g
+  );
+  return parts.map((part, index) => {
+    if (part.startsWith("**") && part.endsWith("**")) {
+      return <strong key={index}>{part.slice(2, -2)}</strong>;
+    }
+    if (part.startsWith("`") && part.endsWith("`")) {
+      return <code key={index}>{part.slice(1, -1)}</code>;
+    }
+    if (part.startsWith("*") && part.endsWith("*")) {
+      return <em key={index}>{part.slice(1, -1)}</em>;
+    }
+    const linkMatch = part.match(/^\[([^\]]+)\]\((https?:\/\/[^)]+)\)$/);
+    if (linkMatch) {
+      return (
+        <a
+          href={linkMatch[2]}
+          key={index}
+          target="_blank"
+          rel="noreferrer"
+        >
+          {linkMatch[1]}
+        </a>
+      );
+    }
+    return <span key={index}>{part.replace(/^\[([Ee]\d+)\]$/, "$1")}</span>;
+  });
+}
+
+function AIResponseText({ children }: { children: string }) {
+  type Block =
+    | { type: "paragraph"; text: string }
+    | { type: "heading"; text: string; level: number }
+    | { type: "list"; ordered: boolean; items: string[] };
+  const blocks: Block[] = [];
+  let paragraph: string[] = [];
+  let list: { ordered: boolean; items: string[] } | null = null;
+  const flushParagraph = () => {
+    if (paragraph.length) {
+      blocks.push({ type: "paragraph", text: paragraph.join(" ") });
+      paragraph = [];
+    }
+  };
+  const flushList = () => {
+    if (list) {
+      blocks.push({ type: "list", ...list });
+      list = null;
+    }
+  };
+
+  for (const rawLine of normalizeAIText(children).split("\n")) {
+    const line = rawLine.trim();
+    if (!line || /^[-*_]{3,}$/.test(line)) {
+      flushParagraph();
+      flushList();
+      continue;
+    }
+    const heading = line.match(/^(#{1,6})\s+(.+)$/);
+    if (heading) {
+      flushParagraph();
+      flushList();
+      blocks.push({
+        type: "heading",
+        level: heading[1].length,
+        text: heading[2].replace(/^\d+[.)]\s*/, ""),
+      });
+      continue;
+    }
+    const bullet = line.match(/^[-*+]\s+(.+)$/);
+    const numbered = line.match(/^\d+[.)]\s+(.+)$/);
+    if (bullet || numbered) {
+      flushParagraph();
+      const ordered = Boolean(numbered);
+      if (!list || list.ordered !== ordered) {
+        flushList();
+        list = { ordered, items: [] };
+      }
+      list.items.push((bullet?.[1] ?? numbered?.[1] ?? "").trim());
+      continue;
+    }
+    flushList();
+    paragraph.push(line);
+  }
+  flushParagraph();
+  flushList();
+
+  return (
+    <div className="ai-response-content">
+      {blocks.map((block, index) => {
+        if (block.type === "heading") {
+          return (
+            <h3 key={index}>
+              {renderInlineMarkdown(block.text)}
+            </h3>
+          );
+        }
+        if (block.type === "list") {
+          const List = block.ordered ? "ol" : "ul";
+          return (
+            <List key={index}>
+              {block.items.map((item, itemIndex) => (
+                <li key={itemIndex}>{renderInlineMarkdown(item)}</li>
+              ))}
+            </List>
+          );
+        }
+        return <p key={index}>{renderInlineMarkdown(block.text)}</p>;
+      })}
+    </div>
+  );
+}
+
 function formatAIValue(
   value: number,
   type: "number" | "percent"
@@ -8055,31 +8330,7 @@ function AIText({
   children: string;
 }) {
   const text = normalizeAIText(children);
-
-  const parts = text.split(/(\*\*.*?\*\*)/g);
-
-  return (
-    <>
-      {parts.map((part, index) => {
-        if (
-          part.startsWith("**") &&
-          part.endsWith("**")
-        ) {
-          return (
-            <strong key={index}>
-              {part.slice(2, -2)}
-            </strong>
-          );
-        }
-
-        return (
-          <span key={index}>
-            {part}
-          </span>
-        );
-      })}
-    </>
-  );
+  return <>{renderInlineMarkdown(text)}</>;
 }
 
 function getFieldLabel(
