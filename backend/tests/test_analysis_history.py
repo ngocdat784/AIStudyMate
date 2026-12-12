@@ -594,6 +594,10 @@ class AnalysisHistoryAPITests(unittest.TestCase):
                 "app.services.hardware_service.generate_custom_hardware_response",
                 side_effect=RuntimeError("Gemini unavailable"),
             ),
+            patch(
+                "app.services.hardware_service.settings.GEMINI_API_KEY",
+                "test-api-key",
+            ),
             self.assertLogs("app.services.hardware_service", level="WARNING"),
         ):
             response = self.client.post(
