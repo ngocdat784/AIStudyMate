@@ -1,5 +1,6 @@
 import hmac
 import hashlib
+import base64
 import logging
 import math
 import re
@@ -123,12 +124,6 @@ class PasswordResetCompleteRequest(BaseModel):
 
     token: str = Field(min_length=32, max_length=256)
     new_password: str = Field(min_length=12, max_length=256)
-
-
-class ProfileUpdate(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    display_name: str = Field(min_length=1, max_length=120)
 
 
 class SignupRequest(Credentials):
@@ -317,6 +312,7 @@ def _user_json(user: AlertUser) -> dict:
         "account_status": user.account_status,
         "email_notifications": user.email_notifications,
         "last_login_at": user.last_login_at,
+        "avatar_url": user.avatar_url,
     }
 
 
@@ -583,20 +579,43 @@ def current_user(user: AlertUser = Depends(get_current_user)):
 
 @router.patch("/auth/me")
 def update_profile(
-    request: ProfileUpdate,
+    display_name: str = Form(default=""),
+    avatar: UploadFile | None = File(None),
     db: Session = Depends(get_db),
     user: AlertUser = Depends(get_current_user),
 ):
+    MAX_AVATAR_BYTES = 2 * 1024 * 1024  # 2 MB
     previous_name = user.display_name
-    user.display_name = request.display_name.strip()
+    previous_avatar = user.avatar_url
+
+    if display_name.strip():
+        user.display_name = display_name.strip()
+
+    if avatar is not None and avatar.filename:
+        content = avatar.file.read()
+        if len(content) > MAX_AVATAR_BYTES:
+            raise HTTPException(
+                status_code=413,
+                detail="Ảnh đại diện không được quá 2 MB.",
+            )
+        mime = avatar.content_type or "image/jpeg"
+        b64 = base64.b64encode(content).decode("ascii")
+        user.avatar_url = f"data:{mime};base64,{b64}"
+
     record_user_action(
         db,
         actor=user,
         action="account.profile_updated",
         object_type="alert_user",
         object_id=str(user.id),
-        before_data={"display_name": previous_name},
-        after_data={"display_name": user.display_name},
+        before_data={
+            "display_name": previous_name,
+            "avatar_url": previous_avatar,
+        },
+        after_data={
+            "display_name": user.display_name,
+            "avatar_url": user.avatar_url,
+        },
     )
     db.commit()
     return _user_json(user)
@@ -868,6 +887,7 @@ def list_users(
             "role": user.role,
             "is_active": user.is_active,
             "account_status": user.account_status,
+            "avatar_url": user.avatar_url,
         }
         for user in users
     ]

@@ -7409,3 +7409,405 @@ body :is(
   ) {
   color: var(--ink-muted);
 }
+
+/* ============================================================
+   User Avatar (Navigation & Monitoring)
+   ============================================================ */
+.site-user-avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid #dce3ed;
+  background: #fff;
+  flex: 0 0 auto;
+}
+
+.site-user-avatar-placeholder {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #2259bd;
+  color: #fff;
+  font-weight: 700;
+  font-size: 14px;
+  border: 2px solid #dce3ed;
+  flex: 0 0 auto;
+}
+
+/* ============================================================
+   Monitoring Page - Professional Layout
+   ============================================================ */
+.monitoring-page {
+  min-height: calc(100vh - 60px);
+  padding: clamp(16px, 3vw, 32px) 0 56px;
+  background: #f4f3ef;
+  color: #171717;
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+.monitoring-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  margin-bottom: 24px;
+  padding: 0 clamp(16px, 4vw, 40px);
+  flex-wrap: wrap;
+}
+
+.monitoring-header-back {
+  flex-shrink: 0;
+}
+
+.monitoring-back-link {
+  color: #2259bd;
+  text-decoration: none;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.monitoring-back-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.monitoring-header-title {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.monitoring-header-title h1 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.5px;
+  color: #172033;
+}
+
+.monitoring-user-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.monitoring-header-avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid #dce3ed;
+  background: #fff;
+}
+
+.monitoring-header-avatar-placeholder {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #2259bd;
+  color: #fff;
+  font-weight: 800;
+  font-size: 15px;
+  border: 2px solid #dce3ed;
+}
+
+.monitoring-user-info span {
+  font-size: 14px;
+  color: #4b5870;
+}
+
+/* ============================================================
+   Monitoring Profile Form
+   ============================================================ */
+.monitoring-profile-section {
+  max-width: 700px;
+  margin: 0 auto 28px;
+  padding: 0 clamp(16px, 4vw, 40px);
+}
+
+.monitoring-profile-section h2 {
+  margin: 0 0 16px;
+  font-size: 18px;
+  font-weight: 800;
+  color: #172033;
+}
+
+.monitoring-profile-form {
+  display: grid;
+  gap: 16px;
+}
+
+.monitoring-avatar-row {
+  display: grid;
+  grid-template-columns: 110px 1fr;
+  gap: 16px;
+  align-items: start;
+  padding: 16px;
+  border: 1px solid #dce3ed;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.monitoring-avatar-preview {
+  display: grid;
+  place-items: center;
+  text-align: center;
+}
+
+.monitoring-avatar-img {
+  width: 88px;
+  height: 88px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 3px solid #dce3ed;
+  background: #fff;
+  margin-bottom: 8px;
+}
+
+.monitoring-avatar-placeholder {
+  width: 88px;
+  height: 88px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #eef2f7;
+  color: #6b778b;
+  font-weight: 800;
+  font-size: 20px;
+  border: 3px dashed #dce3ed;
+  margin-bottom: 8px;
+}
+
+.monitoring-avatar-input-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.monitoring-avatar-input-wrap label {
+  font-size: 12px;
+  font-weight: 700;
+  color: #34425a;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.monitoring-input {
+  width: 100%;
+  min-height: 42px;
+  padding: 10px 12px;
+  border: 1px solid #ccd6e3;
+  border-radius: 8px;
+  background: #fff;
+  color: #1c2a3d;
+  font: inherit;
+  font-size: 14px;
+}
+
+.monitoring-input:focus {
+  border-color: #4678c8;
+  outline: 3px solid #4678c824;
+}
+
+.monitoring-profile-fields {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.monitoring-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: #34425a;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.monitoring-button {
+  min-height: 42px;
+  padding: 0 18px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: #2259bd;
+  color: #fff;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.monitoring-button:hover:not(:disabled) {
+  background: #1d4aa0;
+}
+
+.monitoring-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* ============================================================
+   Monitoring Status Badges
+   ============================================================ */
+.monitoring-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 750;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  white-space: nowrap;
+}
+
+.monitoring-badge-open {
+  background: #fff0ed;
+  color: #ad3b2a;
+}
+
+.monitoring-badge-acknowledged,
+.monitoring-badge-investigating {
+  background: #fff6df;
+  color: #825a09;
+}
+
+.monitoring-badge-resolved,
+.monitoring-badge-closed {
+  background: #e9f8f1;
+  color: #147249;
+}
+
+.monitoring-badge-snoozed {
+  background: #f0f2f5;
+  color: #5a6676;
+}
+
+/* ============================================================
+   Responsive adjustments for monitoring
+   ============================================================ */
+@media (max-width: 640px) {
+  .monitoring-avatar-row {
+    grid-template-columns: 1fr;
+  }
+  .monitoring-profile-fields {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .monitoring-button {
+    width: 100%;
+    justify-content: center;
+  }
+}
+
+
+/* ============================================================
+   Monitoring Dark Mode overrides
+   ============================================================ */
+[data-theme="dark"] .monitoring-page {
+  background: #0f172a;
+  color: #e2e8f0;
+}
+
+[data-theme="dark"] .monitoring-header-title h1 {
+  color: #f8fafc;
+}
+
+[data-theme="dark"] .monitoring-user-info span {
+  color: #94a3b8;
+}
+
+[data-theme="dark"] .monitoring-header-avatar,
+[data-theme="dark"] .monitoring-header-avatar-placeholder {
+  border-color: #334155;
+}
+
+[data-theme="dark"] .monitoring-header-avatar-placeholder {
+  background: #334155;
+  color: #f8fafc;
+}
+
+[data-theme="dark"] .monitoring-profile-section h2 {
+  color: #f8fafc;
+}
+
+[data-theme="dark"] .monitoring-avatar-row {
+  border-color: #334155;
+  background: #1e293b;
+}
+
+[data-theme="dark"] .monitoring-avatar-img {
+  border-color: #334155;
+}
+
+[data-theme="dark"] .monitoring-avatar-placeholder {
+  background: #334155;
+  border-color: #475569;
+  color: #f8fafc;
+}
+
+[data-theme="dark"] .monitoring-avatar-hint {
+  color: #94a3b8;
+}
+
+[data-theme="dark"] .monitoring-label {
+  color: #cbd5e1;
+}
+
+[data-theme="dark"] .monitoring-input {
+  background: #0f172a;
+  color: #f8fafc;
+  border-color: #334155;
+}
+
+[data-theme="dark"] .monitoring-input:focus {
+  border-color: #4678c8;
+  outline: 3px solid #4678c824;
+}
+
+[data-theme="dark"] .monitoring-button {
+  background: #2259bd;
+  color: #fff;
+}
+
+[data-theme="dark"] .monitoring-button:hover:not(:disabled) {
+  background: #1d4aa0;
+}
+
+[data-theme="dark"] .monitoring-badge-open {
+  background: #7f1d1d;
+  color: #fecaca;
+}
+
+[data-theme="dark"] .monitoring-badge-acknowledged,
+[data-theme="dark"] .monitoring-badge-investigating {
+  background: #713f12;
+  color: #fcd34d;
+}
+
+[data-theme="dark"] .monitoring-badge-resolved,
+[data-theme="dark"] .monitoring-badge-closed {
+  background: #14532d;
+  color: #86efac;
+}
+
+[data-theme="dark"] .monitoring-badge-snoozed {
+  background: #334155;
+  color: #94a3b8;
+}
+
+[data-theme="dark"] .site-user-avatar {
+  border-color: #334155;
+}
+
+[data-theme="dark"] .site-user-avatar-placeholder {
+  border-color: #334155;
+}

@@ -14,6 +14,7 @@ import {
 type AuthUser = {
   display_name: string;
   role: string;
+  avatar_url?: string | null;
 };
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "";
@@ -210,6 +211,17 @@ export default function AuthNavigation() {
       </button>
       {user ? (
         <div className="site-auth-actions">
+          {user.avatar_url ? (
+            <img
+              src={user.avatar_url}
+              alt="Avatar"
+              className="site-user-avatar"
+            />
+          ) : (
+            <div className="site-user-avatar-placeholder">
+              {user.display_name.charAt(0).toUpperCase()}
+            </div>
+          )}
           <span className="site-user-name">
             {user.display_name} · {user.role}
           </span>

@@ -15,9 +15,13 @@ type User = {
   email_notifications?: boolean;
   is_active?: boolean;
   account_status?: string;
+  avatar_url?: string | null;
 };
 
-type UserDirectoryItem = Pick<User, "id" | "display_name" | "role" | "is_active" | "account_status">;
+type UserDirectoryItem = Pick<
+  User,
+  "id" | "display_name" | "role" | "is_active" | "account_status" | "avatar_url"
+>;
 type AuthSession = {
   id: number;
   created_at: string;
@@ -190,6 +194,7 @@ export default function MonitoringPage() {
   const [passwordUpgradeValue, setPasswordUpgradeValue] = useState("");
   const [passwordUpgradeConfirmation, setPasswordUpgradeConfirmation] = useState("");
   const [displayName, setDisplayName] = useState("");
+  const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [bootstrapToken, setBootstrapToken] = useState("");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -299,14 +304,32 @@ export default function MonitoringPage() {
     [token],
   );
 
+  function readFileAsDataURL(file: File): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as string);
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+  }
+
   async function updateProfile(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     try {
+      const form = new FormData();
+      form.append(
+        "display_name",
+        displayName.trim() || user?.display_name || ""
+      );
+      if (avatarFile) {
+        form.append("avatar", avatarFile);
+      }
       const updated = await request<User>("/api/monitoring/auth/me", {
         method: "PATCH",
-        body: JSON.stringify({ display_name: displayName.trim() || user?.display_name }),
+        body: form,
       });
       setUser(updated);
+      setAvatarFile(null);
       setMessage("Đã cập nhật hồ sơ.");
     } catch (cause) {
       setError((cause as Error).message);
@@ -914,21 +937,92 @@ export default function MonitoringPage() {
 
   return (
     <main className="monitoring-page" style={styles.page}>
-      <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
-        <div>
-          <Link href="/" style={{ color: "#2259bd" }}>← Về phân tích</Link>
-          <h1 style={{ marginBottom: 4 }}>Intelligent Monitoring</h1>
-          <span>{user.display_name} · {user.role}</span>
+      <header className="monitoring-header">
+        <div className="monitoring-header-back">
+          <Link href="/" className="monitoring-back-link">← Về phân tích</Link>
+        </div>
+        <div className="monitoring-header-title">
+          <h1>Intelligent Monitoring</h1>
+          <div className="monitoring-user-info">
+            {user.avatar_url ? (
+              <img
+                src={user.avatar_url}
+                alt="Avatar"
+                className="monitoring-header-avatar"
+              />
+            ) : (
+              <div className="monitoring-header-avatar-placeholder">
+                {user.display_name.charAt(0).toUpperCase()}
+              </div>
+            )}
+            <span>{user.display_name} · {user.role}</span>
+          </div>
         </div>
       </header>
       {error && <p role="alert" style={{ color: "#b42318", ...styles.panel }}>{error}</p>}
       {message && <p role="status" style={{ color: "#126b3a", ...styles.panel }}>{message}</p>}
 
-      <section style={{ ...styles.panel, margin: "16px 0" }}>
+      <section className="monitoring-profile-section">
         <h2>Tài khoản và phiên đăng nhập</h2>
-        <form onSubmit={updateProfile} style={{ display: "flex", gap: 8, maxWidth: 520 }}>
-          <label style={{ flex: 1 }}>Tên hiển thị<input required value={displayName || user.display_name} onChange={(event) => setDisplayName(event.target.value)} style={styles.input} /></label>
-          <button style={styles.button}>Lưu hồ sơ</button>
+        <form onSubmit={updateProfile} className="monitoring-profile-form">
+          <div className="monitoring-avatar-row">
+            <div className="monitoring-avatar-preview">
+              <label
+                htmlFor="avatar-input"
+                className="monitoring-avatar-label"
+              >
+                {user.avatar_url ? (
+                  <img
+                    id="avatar-preview"
+                    src={user.avatar_url}
+                    alt="Avatar"
+                    className="monitoring-avatar-img"
+                  />
+                ) : (
+                  <div
+                    id="avatar-placeholder"
+                    className="monitoring-avatar-placeholder"
+                  >
+                    {user.display_name.charAt(0).toUpperCase()}
+                  </div>
+                )}
+                <span className="monitoring-avatar-hint">
+                  Bấm vào ảnh để thay đổi
+                </span>
+                <input
+                  id="avatar-input"
+                  type="file"
+                  accept="image/*"
+                  className="monitoring-avatar-input"
+                  style={{ display: "none" }}
+                  onChange={async (event) => {
+                    const file = event.target.files?.[0] ?? null;
+                    setAvatarFile(file);
+                    if (file) {
+                      const dataUrl = await readFileAsDataURL(file);
+                      setUser((current) => current
+                        ? { ...current, avatar_url: dataUrl }
+                        : current);
+                    }
+                  }}
+                />
+              </label>
+            </div>
+          </div>
+          <div className="monitoring-profile-fields">
+            <label className="monitoring-label">
+              Tên hiển thị
+              <input
+                required
+                value={displayName || user.display_name}
+                onChange={(event) => setDisplayName(event.target.value)}
+                className="monitoring-input"
+              />
+            </label>
+            <button type="submit" className="monitoring-button">
+              Lưu hồ sơ
+            </button>
+          </div>
         </form>
         <form onSubmit={changePassword} style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 }}>
           <label>Mật khẩu hiện tại<input required minLength={1} type="password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} style={styles.input} /></label>
